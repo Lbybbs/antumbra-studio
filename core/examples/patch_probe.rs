@@ -24,7 +24,9 @@ fn main() -> Result<()> {
     let mut ok = 0usize;
     for (i, entry) in entries.iter_mut().enumerate() {
         println!("--- entry {i}: hw_code=0x{:X}", entry.hw_code());
-        match penumbra_mtk::da::xml::patch_da2(entry) {
+        let head = entry.da1_data();
+        println!("    da1_data len={} head={:?}", head.len(), &head[..head.len().min(80)]);
+        match penumbra_mtk::da::xml::patch_da(entry) {
             Ok(()) => {
                 ok += 1;
                 println!("    patch_da2 ok");
