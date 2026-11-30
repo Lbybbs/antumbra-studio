@@ -49,3 +49,7 @@ serial-ctrl-transfers = ["serial", "dep:nusb"]
 localslakeyring = ["dep:num-bigint", "dep:rand"]
 reenumerate = []
 exploits = ["dep:md5", "dep:sha1", "dep:sha2"]
+
+[dev-dependencies]
+env_logger = "0.11"
+anyhow = "1"

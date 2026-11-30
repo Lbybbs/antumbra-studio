@@ -155,7 +155,10 @@ fn patch_da_sla(da: &mut [u8], analyzer: &Analyzer) -> Result<bool> {
     const DOWNLOAD_MAGIC: u32 = 0x53434D44;
     const CMDS_MAGIC: u32 = 0x53434D45;
 
-    if find_pattern(da, b"DA.SLA\0ENABLED", 0).is_none() {
+    // Newer DAs (e.g. MT6993) describe `DA.SLA` with a different payload
+    // ("hash_binding:..., img_auth_required:..."), so match the property name
+    // instead of assuming the legacy "ENABLED" suffix.
+    if find_pattern(da, b"DA.SLA", 0).is_none() {
         return Ok(true);
     }
 
@@ -163,6 +166,10 @@ fn patch_da_sla(da: &mut [u8], analyzer: &Analyzer) -> Result<bool> {
     let download_ptr =
         analyzer.fn_from_str("Download host file:%s").and_then(|f| analyzer.off_to_va(f));
     let reg_sec_cmds_ptr = analyzer.fn_from_str("CMD:REBOOT").and_then(|f| analyzer.off_to_va(f));
+
+    debug!(
+        "SLA anchors: fn={sla_func:?} download={download_ptr:?} cmds={reg_sec_cmds_ptr:?}"
+    );
 
     if sla_func.is_none() || download_ptr.is_none() || reg_sec_cmds_ptr.is_none() {
         warn!("Could not patch DA SLA!");
@@ -172,11 +179,6 @@ fn patch_da_sla(da: &mut [u8], analyzer: &Analyzer) -> Result<bool> {
     let sla_func = sla_func.unwrap();
     let download_ptr = download_ptr.unwrap() as u32;
     let reg_sec_cmds_ptr = reg_sec_cmds_ptr.unwrap() as u32;
-
-    debug!(
-        "Patching DA SLA at offset 0x{:X}, download_ptr: 0x{:X}, reg_sec_cmds_ptr: 0x{:X}",
-        sla_func, download_ptr, reg_sec_cmds_ptr
-    );
 
     let is_64bit = matches!(analyzer, Analyzer::Aarch64(_));
 

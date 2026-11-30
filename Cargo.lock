@@ -3385,8 +3385,10 @@ name = "penumbra-mtk"
 version = "2.0.0"
 dependencies = [
  "acon",
+ "anyhow",
  "crc32fast",
  "enum_dispatch",
+ "env_logger",
  "hacc",
  "hex",
  "log",
