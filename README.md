@@ -23,6 +23,16 @@
 
 </details>
 
+## 连接设备
+
+程序会按 `nusb (WinUSB) → libusb → serial (CDC/VCOM)` 的顺序自动探测设备端口：
+
+- **Windows**：BROM / Preloader 模式需要 WinUSB 驱动（可用 [Zadig](https://zadig.akeo.ie/) 安装），
+  或使用 MediaTek 官方 VCOM 驱动走串口后端。若两者都没装，会提示找不到设备。
+- **macOS / Linux**：需要可访问的 USB 权限；Linux 还需把用户加入 `dialout` 组并安装 `libudev`。
+
+连接过程中设备会从 BROM 重新枚举为 Preloader / DA，程序会在枚举期间自动重试打开端口。
+
 ## 两个前端
 
 | 前端 | 可执行文件 | 说明 |
