@@ -2,6 +2,7 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
     SPDX-FileCopyrightText: 2026 Shomy
 */
+#![allow(dead_code)]
 
 use penumbra::activity::Activity;
 use ratatui::buffer::Buffer;
@@ -9,6 +10,8 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use unicode_width::UnicodeWidthStr;
 
+use crate::components::ui;
+use crate::i18n;
 use crate::themes::Theme;
 
 pub trait ActivityExt {
@@ -19,27 +22,25 @@ pub trait ActivityExt {
 }
 
 impl ActivityExt for Activity {
-    // What's shown on the status badge
     fn status(&self) -> &'static str {
         match self {
-            Self::Idle => "Ready",
-            Self::UploadingDa => "Connecting",
-            Self::Reading { .. } => "Reading",
-            Self::Flashing { .. } => "Writing",
-            Self::Erasing { .. } => "Erasing",
-            _ => "Busy",
+            Self::Idle => i18n::STATUS_READY,
+            Self::UploadingDa => i18n::STATUS_CONNECTING,
+            Self::Reading { .. } => i18n::STATUS_READING,
+            Self::Flashing { .. } => i18n::STATUS_WRITING,
+            Self::Erasing { .. } => i18n::STATUS_ERASING,
+            _ => i18n::STATUS_BUSY,
         }
     }
 
-    // What gets used for progress messages
     fn action(&self) -> &'static str {
         match self {
-            Self::Idle => "Idle",
-            Self::UploadingDa => "Uploading DA",
-            Self::Reading { .. } => "Reading",
-            Self::Flashing { .. } => "Flashing",
-            Self::Erasing { .. } => "Erasing",
-            _ => "Working",
+            Self::Idle => i18n::STATUS_READY,
+            Self::UploadingDa => "上传 DA",
+            Self::Reading { .. } => "读取",
+            Self::Flashing { .. } => "写入",
+            Self::Erasing { .. } => "擦除",
+            _ => "处理中",
         }
     }
 
@@ -51,7 +52,7 @@ impl ActivityExt for Activity {
             _ => return None,
         };
 
-        Some(format!("{} '{}'", self.action(), partition))
+        Some(format!("{}「{}」", self.action(), partition))
     }
 
     fn color(&self, theme: &Theme) -> Color {
@@ -84,10 +85,10 @@ impl Badge {
 
     pub fn label(&self) -> &'static str {
         match self {
-            Self::Disconnected => "Disconnected",
-            Self::Connecting => "Connecting",
-            Self::Ready => "Ready",
-            Self::Busy => "Busy",
+            Self::Disconnected => i18n::STATUS_DISCONNECTED,
+            Self::Connecting => i18n::STATUS_CONNECTING,
+            Self::Ready => i18n::STATUS_READY,
+            Self::Busy => i18n::STATUS_BUSY,
             Self::Active(activity) => activity.status(),
         }
     }
@@ -100,21 +101,43 @@ impl Badge {
             Self::Active(activity) => activity.color(theme),
         }
     }
+
+    /// Whether the badge should animate.
+    pub fn is_working(&self) -> bool {
+        match self {
+            Self::Disconnected | Self::Ready => false,
+            Self::Connecting | Self::Busy => true,
+            Self::Active(activity) => !matches!(activity, Activity::Idle),
+        }
+    }
 }
 
+/// A compact status chip: a colored dot (or spinner) followed by the label.
 pub struct ActivityIndicator {
     badge: Badge,
+    frame: usize,
 }
 
 impl ActivityIndicator {
-    const PADDING: u16 = 1;
+    pub fn new(badge: Badge) -> Self {
+        Self { badge, frame: 0 }
+    }
 
-    pub const fn new(badge: Badge) -> Self {
-        Self { badge }
+    pub fn set_badge(&mut self, badge: Badge) {
+        self.badge = badge;
+    }
+
+    pub fn tick(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+    }
+
+    pub fn label(&self) -> &'static str {
+        self.badge.label()
     }
 
     pub fn width(&self) -> u16 {
-        UnicodeWidthStr::width(self.badge.label()) as u16 + Self::PADDING * 2
+        // dot/spinner + space + label + trailing space
+        UnicodeWidthStr::width(self.badge.label()) as u16 + 3
     }
 
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -122,46 +145,28 @@ impl ActivityIndicator {
             return;
         }
 
-        let width = self.width().min(area.width) as usize;
+        let color = self.badge.color(theme);
+        let mark = if self.badge.is_working() {
+            ui::spinner(self.frame / 2, theme)
+        } else {
+            theme.glyph("●", "*")
+        };
 
-        let style = Style::default()
-            .bg(self.badge.color(theme))
-            .fg(theme.background)
-            .add_modifier(Modifier::BOLD);
+        let mut x = area.x;
+        let mark_style = Style::default().fg(color).add_modifier(Modifier::BOLD);
+        buf.set_string(x, area.y, mark.to_string(), mark_style);
+        x += 1;
 
-        buf.set_string(area.x, area.y, Self::pad(self.badge.label(), width), style);
-    }
+        let label = ui::truncate(self.badge.label(), area.width.saturating_sub(2));
+        let label_width = UnicodeWidthStr::width(label.as_str()) as u16;
 
-    fn pad(label: &str, width: usize) -> String {
-        if width == 0 {
-            return String::new();
+        if label_width > 0 && area.width > 2 {
+            buf.set_string(
+                x + 1,
+                area.y,
+                label,
+                Style::default().fg(theme.text_dim).add_modifier(Modifier::BOLD),
+            );
         }
-
-        let label_width = UnicodeWidthStr::width(label);
-
-        if label_width <= width {
-            let padding = width - label_width;
-            let left = padding / 2;
-
-            return format!("{}{}{}", " ".repeat(left), label, " ".repeat(padding - left));
-        }
-
-        let mut truncated = String::new();
-        let mut current = 0;
-
-        for c in label.chars() {
-            let w = UnicodeWidthStr::width(c.encode_utf8(&mut [0; 4]));
-            if current + w > width.saturating_sub(1) {
-                truncated.push('…');
-                break;
-            }
-            truncated.push(c);
-            current += w;
-        }
-
-        let truncated_width = UnicodeWidthStr::width(truncated.as_str());
-        truncated.push_str(&" ".repeat(width.saturating_sub(truncated_width)));
-
-        truncated
     }
 }

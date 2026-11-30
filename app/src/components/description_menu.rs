@@ -2,11 +2,16 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
     SPDX-FileCopyrightText: 2025-2026 Shomy
 */
+#![allow(dead_code)]
+
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget};
 
 use crate::components::Component;
+use crate::components::ui;
 use crate::themes::Theme;
 
 #[derive(Clone, Debug)]
@@ -37,6 +42,7 @@ pub struct DescriptionMenu<A> {
 
 impl<A> DescriptionMenu<A> {
     const MAX_VISIBLE: usize = 8;
+    const BAR_WIDTH: u16 = 2;
 
     pub const fn new(items: Vec<DescriptionMenuItem<A>>) -> Self {
         Self { items, selected: 0, scroll_offset: 0, max_visible: Self::MAX_VISIBLE }
@@ -87,12 +93,16 @@ impl<A> DescriptionMenu<A> {
         self.adjust_scroll();
     }
 
-    fn wrap_text(s: &str, max_width: usize) -> Vec<String> {
+    /// Descriptions are rendered by the page, this just wraps them nicely.
+    pub fn wrap_text(s: &str, max_width: usize) -> Vec<String> {
         let mut lines = Vec::new();
         let mut current = String::new();
 
         for word in s.split_whitespace() {
-            if !current.is_empty() && current.len() + word.len() + 1 > max_width {
+            let word_width = unicode_width::UnicodeWidthStr::width(word);
+            let current_width = unicode_width::UnicodeWidthStr::width(current.as_str());
+
+            if !current.is_empty() && current_width + word_width + 1 > max_width {
                 lines.push(current.clone());
                 current.clear();
             }
@@ -111,81 +121,80 @@ impl<A> DescriptionMenu<A> {
 
 impl<A> Component for DescriptionMenu<A> {
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if self.items.is_empty() {
+        if self.items.is_empty() || area.height == 0 || area.width == 0 {
             return;
         }
 
-        let y_spacing = 1u16;
-        let avail = (area.height.saturating_sub(2)) as usize;
-        self.set_max_visible(avail);
+        self.set_max_visible(area.height as usize);
 
-        let menu_width = 24u16;
-        let desc_pad = 4u16;
-        let desc_width = (area.width.saturating_sub(menu_width + desc_pad)).clamp(18, 36);
-        let n_shown = self.items.len().min(self.max_visible);
+        let marker = theme.glyph("▎", "|");
 
-        for i in 0..n_shown {
-            let idx = self.scroll_offset + i;
-            if idx >= self.items.len() {
-                break;
+        for (row, item) in
+            self.items.iter().enumerate().skip(self.scroll_offset).take(area.height as usize)
+        {
+            let y = area.y + (row - self.scroll_offset) as u16;
+            let is_selected = row == self.selected;
+            let row_area = Rect { x: area.x, y, width: area.width, height: 1 };
+
+            if is_selected {
+                buf.set_style(row_area, theme.style_selected());
+                buf.set_string(
+                    area.x,
+                    y,
+                    marker,
+                    Style::default().fg(theme.accent).bg(theme.surface_alt),
+                );
             }
 
-            let item = &self.items[idx];
-            let is_selected = idx == self.selected;
-            let y = area.y + (i as u16) * (1 + y_spacing);
+            let icon = if !theme.ascii && item.icon == '*' { '✦' } else { item.icon };
 
-            let prefix = if is_selected { "> " } else { "  " };
-            let style = if is_selected { theme.style_highlight() } else { theme.style_text() };
+            let label_style = if is_selected {
+                Style::default().fg(theme.text).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(theme.text)
+            };
 
-            let line = Line::from(vec![
-                Span::styled(prefix, style),
-                Span::styled(format!("{} ", item.icon), style),
-                Span::styled(&item.label, style),
-            ]);
+            let arrow = if is_selected { theme.glyph("›", ">") } else { " " };
 
-            buf.set_line(area.x, y, &line, menu_width);
+            let text_area = Rect {
+                x: area.x + Self::BAR_WIDTH,
+                y,
+                width: area.width.saturating_sub(Self::BAR_WIDTH + 2),
+                height: 1,
+            };
+
+            Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!("{icon} "),
+                    Style::default().fg(if is_selected { theme.accent } else { theme.text_dim }),
+                ),
+                Span::styled(ui::truncate(&item.label, text_area.width), label_style),
+            ]))
+            .style(Style::default().bg(if is_selected { theme.surface_alt } else { theme.surface }))
+            .render(text_area, buf);
+
+            if is_selected {
+                buf.set_string(
+                    area.x + area.width - 2,
+                    y,
+                    arrow,
+                    Style::default().fg(theme.accent).bg(theme.surface_alt),
+                );
+            }
         }
 
-        if let Some(item) = self.selected_item() {
-            let desc_x = area.x + menu_width + desc_pad;
-            let lines = Self::wrap_text(&item.description, desc_width.saturating_sub(4) as usize);
-
-            let box_height = (lines.len() as u16 + 2).min(area.height);
-            let max_box_height = area.height.min(box_height);
-
-            let mut box_y = area.y
-                + (self.selected.saturating_sub(self.scroll_offset) as u16) * (1 + y_spacing);
-            if box_y + box_height > area.y + area.height {
-                box_y = (area.y + area.height).saturating_sub(box_height);
+        if self.items.len() > area.height as usize && area.width > 2 {
+            let x = area.x + area.width - 1;
+            for y in area.y..area.y + area.height {
+                buf.set_string(x, y, theme.glyph("│", "|"), Style::default().fg(theme.muted));
             }
 
-            let accent_top = format!("╭{}╮", "─".repeat(desc_width.saturating_sub(2) as usize));
-            buf.set_string(desc_x, box_y, &accent_top, theme.style_border(false));
-
-            for (j, line) in lines.iter().enumerate() {
-                let y = box_y + 1 + j as u16;
-                if (j as u16) + 1 >= max_box_height.saturating_sub(1) || y >= area.y + area.height {
-                    continue;
-                }
-
-                let line_width = desc_width.saturating_sub(4) as usize;
-                let padded_text = format!("{:<width$}", line, width = line_width);
-
-                let line_spans = Line::from(vec![
-                    Span::styled("│ ", theme.style_border(false)),
-                    Span::styled(padded_text, theme.style_info()),
-                    Span::styled(" │", theme.style_border(false)),
-                ]);
-
-                buf.set_line(desc_x, y, &line_spans, desc_width);
-            }
-
-            let accent_bottom = format!("╰{}╯", "─".repeat(desc_width.saturating_sub(2) as usize));
+            let thumb = (self.scroll_offset * area.height as usize / self.items.len()) as u16;
             buf.set_string(
-                desc_x,
-                box_y + box_height.saturating_sub(1),
-                &accent_bottom,
-                theme.style_border(false),
+                x,
+                area.y + thumb,
+                theme.glyph("┃", "#"),
+                Style::default().fg(theme.accent),
             );
         }
     }

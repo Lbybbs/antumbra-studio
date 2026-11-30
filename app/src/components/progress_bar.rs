@@ -5,14 +5,17 @@
 use std::time::{Duration, Instant};
 
 use human_bytes::human_bytes;
-use ratatui::layout::{Constraint, Layout};
+use ratatui::layout::{Alignment, Constraint, Layout};
 use ratatui::prelude::{Buffer, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, WidgetRef};
+use unicode_width::UnicodeWidthStr;
 
 use crate::app::AppCtx;
 use crate::components::Component;
+use crate::components::ui;
+use crate::i18n;
 use crate::themes::Theme;
 
 #[derive(Debug, Clone)]
@@ -26,20 +29,23 @@ pub struct ProgressBar {
     mode: ProgressMode,
     total_bytes: u64,
     written_bytes: u64,
+    /// Smoothed value used for drawing, so the meter eases towards the real
+    /// one instead of jumping on every chunk.
+    displayed: f64,
     message: String,
     start_time: Option<Instant>,
 }
 
 impl ProgressBar {
     const FINISH_MESSAGE_TIMEOUT: Duration = Duration::from_secs(10);
-    const IDLE_TEXT: &'static str = "No active operation";
 
     pub fn new() -> Self {
         Self {
             mode: ProgressMode::Idle,
             total_bytes: 0,
             written_bytes: 0,
-            message: String::from(Self::IDLE_TEXT),
+            displayed: 0.0,
+            message: String::from(i18n::IDLE_OPERATION),
             start_time: None,
         }
     }
@@ -48,6 +54,7 @@ impl ProgressBar {
         self.mode = ProgressMode::Active;
         self.total_bytes = total_bytes;
         self.written_bytes = 0;
+        self.displayed = 0.0;
         self.message = message.into();
         self.start_time = Some(Instant::now());
     }
@@ -78,15 +85,24 @@ impl ProgressBar {
         self.mode = ProgressMode::Finished { since: Instant::now() };
         self.total_bytes = 0;
         self.written_bytes = 0;
+        self.displayed = 0.0;
         self.message = message.into();
         self.start_time = None;
+    }
+
+    /// Used by the snapshot renderer to show a mid-flight operation.
+    #[doc(hidden)]
+    pub fn set_displayed(&mut self, value: f64, elapsed_secs: u64) {
+        self.displayed = value;
+        self.start_time = Some(Instant::now() - Duration::from_secs(elapsed_secs));
     }
 
     pub fn reset(&mut self) {
         self.mode = ProgressMode::Idle;
         self.total_bytes = 0;
         self.written_bytes = 0;
-        self.message = String::from(Self::IDLE_TEXT);
+        self.displayed = 0.0;
+        self.message = String::from(i18n::IDLE_OPERATION);
         self.start_time = None;
     }
 
@@ -94,7 +110,7 @@ impl ProgressBar {
         if self.total_bytes == 0 {
             0.0
         } else {
-            self.written_bytes as f64 / self.total_bytes as f64
+            (self.displayed / self.total_bytes as f64).clamp(0.0, 1.0)
         }
     }
 
@@ -104,10 +120,42 @@ impl ProgressBar {
             if elapsed > 0.0 { self.written_bytes as f64 / elapsed } else { 0.0 }
         })
     }
+
+    fn eta(&self) -> Option<Duration> {
+        let speed = self.speed();
+        if speed <= 0.0 {
+            return None;
+        }
+
+        let remaining = self.total_bytes.saturating_sub(self.written_bytes);
+        if remaining == 0 {
+            return Some(Duration::ZERO);
+        }
+
+        Some(Duration::from_secs_f64(remaining as f64 / speed))
+    }
+}
+
+impl Default for ProgressBar {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Component for ProgressBar {
     fn tick(&mut self, _ctx: &mut AppCtx) {
+        if matches!(self.mode, ProgressMode::Active) {
+            let target = self.written_bytes as f64;
+            if self.displayed < target {
+                self.displayed += (target - self.displayed) * 0.25;
+                if target - self.displayed < 512.0 {
+                    self.displayed = target;
+                }
+            } else if self.displayed > target {
+                self.displayed = target;
+            }
+        }
+
         if let ProgressMode::Finished { since } = self.mode
             && since.elapsed() >= Self::FINISH_MESSAGE_TIMEOUT
         {
@@ -116,58 +164,89 @@ impl Component for ProgressBar {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if area.height < 2 {
+        if area.height == 0 || area.width == 0 {
             return;
         }
 
-        let style = match self.mode {
-            ProgressMode::Idle => theme.style_muted().add_modifier(Modifier::ITALIC),
-            ProgressMode::Finished { .. } => Style::default().fg(theme.success),
-            ProgressMode::Active => theme.style_accent(),
-        };
-
-        let [_, inner_area, _] =
-            Layout::horizontal([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)])
-                .areas(area);
-
         match self.mode {
-            ProgressMode::Idle | ProgressMode::Finished { .. } => {
-                let lines = vec![
-                    Line::from(Span::styled(self.message.as_str(), style)),
-                    Line::from(Span::raw("")),
-                ];
+            ProgressMode::Idle => {
+                let line = Line::from(vec![
+                    Span::styled(theme.glyph("○", "-").to_string(), theme.style_muted()),
+                    Span::raw(" "),
+                    Span::styled(self.message.clone(), theme.style_muted()),
+                ]);
+                Paragraph::new(line).render_ref(area, buf);
+            }
 
-                Paragraph::new(lines).render_ref(inner_area, buf);
+            ProgressMode::Finished { .. } => {
+                let line = Line::from(vec![
+                    Span::styled(
+                        theme.glyph("✓", "+").to_string(),
+                        Style::default().fg(theme.success).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" "),
+                    Span::styled(self.message.clone(), Style::default().fg(theme.success)),
+                ]);
+                Paragraph::new(line).render_ref(area, buf);
             }
 
             ProgressMode::Active => {
-                let [bar_area, text_area] =
-                    Layout::vertical([Constraint::Length(1), Constraint::Length(1)])
-                        .areas(inner_area);
+                let [top, bottom] =
+                    Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
 
-                let bar_width = bar_area.width.saturating_sub(6) as usize;
-                let filled = (self.ratio() * bar_width as f64).round() as usize;
-                let empty = bar_width.saturating_sub(filled);
                 let percent = (self.ratio() * 100.0).round() as u8;
-
-                let bar = format!("{}{} {:>3}%", "█".repeat(filled), "░".repeat(empty), percent);
-
-                let written = human_bytes(self.written_bytes as f64);
+                let written = human_bytes(self.displayed as f64);
                 let total = human_bytes(self.total_bytes as f64);
                 let speed = human_bytes(self.speed());
 
-                let stats = format!("{written} / {total}  •  {speed}/s");
-                let stats_width = stats.chars().count() as u16;
+                let eta = match self.eta() {
+                    Some(d) if d.as_secs() > 0 => {
+                        format!("剩余 {:02}:{:02}", d.as_secs() / 60, d.as_secs() % 60)
+                    }
+                    Some(_) => "剩余 00:00".to_string(),
+                    None => String::new(),
+                };
+
+                let stats = if eta.is_empty() {
+                    format!("{written} / {total}   {speed}/s   {percent}%")
+                } else {
+                    format!("{written} / {total}   {speed}/s   {percent}%   {eta}")
+                };
+                let stats_width = (UnicodeWidthStr::width(stats.as_str()) as u16).min(top.width);
 
                 let [msg_area, stats_area] =
                     Layout::horizontal([Constraint::Min(0), Constraint::Length(stats_width)])
-                        .areas(text_area);
+                        .areas(top);
 
-                Paragraph::new(Line::from(Span::styled(bar, style))).render_ref(bar_area, buf);
-                Paragraph::new(Line::from(Span::styled(&self.message, style)))
-                    .render_ref(msg_area, buf);
-                Paragraph::new(Line::from(Span::styled(stats, theme.style_text())))
-                    .render_ref(stats_area, buf);
+                let message = ui::truncate(&self.message, msg_area.width.saturating_sub(2));
+                Paragraph::new(Line::from(vec![
+                    Span::styled(
+                        theme.glyph("◐", "*").to_string(),
+                        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::raw(" "),
+                    Span::styled(message, Style::default().fg(theme.text)),
+                ]))
+                .render_ref(msg_area, buf);
+
+                Paragraph::new(Line::from(Span::styled(
+                    stats,
+                    Style::default().fg(theme.text_dim),
+                )))
+                .alignment(Alignment::Right)
+                .render_ref(stats_area, buf);
+
+                let gauge_width = bottom.width.saturating_sub(1);
+                let (filled, rest) = ui::meter(self.ratio(), gauge_width, theme);
+
+                Paragraph::new(Line::from(vec![
+                    Span::styled(
+                        filled,
+                        Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                    ),
+                    Span::styled(rest, Style::default().fg(theme.border)),
+                ]))
+                .render_ref(bottom, buf);
             }
         }
     }

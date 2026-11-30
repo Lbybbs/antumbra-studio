@@ -3,23 +3,27 @@
     SPDX-FileCopyrightText: 2025-2026 DiabloSat
     SPDX-FileCopyrightText: 2025-2026 Shomy
 */
+#![allow(dead_code)]
+
 use derive_builder::Builder;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::prelude::*;
-use ratatui::widgets::{Block, Borders, Padding, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Wrap};
 use strum_macros::AsRefStr;
+use unicode_width::UnicodeWidthStr;
 
 use crate::app::AppCtx;
 use crate::components::Component;
+use crate::components::ui;
 use crate::themes::Theme;
 
 #[derive(Clone, Copy, AsRefStr, Default)]
 pub enum DialogType {
-    #[strum(serialize = " [!] Error ")]
+    #[strum(serialize = "错误")]
     Error,
-    #[strum(serialize = " [i] Info ")]
+    #[strum(serialize = "提示")]
     Info,
-    #[strum(serialize = " [o] Dialog ")]
+    #[strum(serialize = "确认")]
     #[default]
     Other,
 }
@@ -60,7 +64,7 @@ impl DialogBuilder {
     pub fn error(message: impl Into<String>, theme: &Theme) -> Self {
         let mut builder = Self::default();
         builder.dialog_type(DialogType::Error);
-        builder.colors(DialogColors::new(theme.error, theme.background));
+        builder.colors(DialogColors::new(theme.error, theme.surface));
         builder.message(message);
         builder
     }
@@ -68,7 +72,7 @@ impl DialogBuilder {
     pub fn info(message: impl Into<String>, theme: &Theme) -> Self {
         let mut builder = Self::default();
         builder.dialog_type(DialogType::Info);
-        builder.colors(DialogColors::new(theme.info, theme.background));
+        builder.colors(DialogColors::new(theme.info, theme.surface));
         builder.message(message);
         builder
     }
@@ -76,7 +80,7 @@ impl DialogBuilder {
     pub fn other(message: impl Into<String>, theme: &Theme) -> Self {
         let mut builder = Self::default();
         builder.dialog_type(DialogType::Other);
-        builder.colors(DialogColors::new(theme.accent, theme.background));
+        builder.colors(DialogColors::new(theme.accent, theme.surface));
         builder.message(message);
         builder
     }
@@ -114,32 +118,60 @@ impl Dialog {
         }
     }
 
-    fn init_buttons(&self, inner: &Rect, buffer: &mut Buffer) {
-        let buttons_y = inner.y + inner.height.saturating_sub(2);
-        let total_width: u16 = self.buttons.iter().map(|b| b.title.len() as u16 + 4).sum();
-        let mut buttons_x = inner.x + (inner.width.saturating_sub(total_width)) / 2;
+    /// Chooses a compact, content-aware size for the modal.
+    pub fn suggested_size(&self, area: Rect) -> Rect {
+        let text_width = UnicodeWidthStr::width(self.message.as_str()) as u16;
+        let width = (text_width + 12).clamp(44, 76).min(area.width.saturating_sub(4));
+        let inner = width.saturating_sub(8).max(1);
+        let lines = text_width / inner + 1;
+        let height = (lines + 7).clamp(9, 20).min(area.height.saturating_sub(2));
 
-        for (i, button) in self.buttons.iter().enumerate() {
-            let mut style = Style::default().fg(self.colors.title_color);
+        ui::centered(area, width, height)
+    }
 
-            if i == self.selected {
-                style = style.add_modifier(Modifier::BOLD);
-            };
-
-            let label = format!("[ {} ]", button.title);
-            buffer.set_string(buttons_x, buttons_y, &label, style);
-            buttons_x += label.len() as u16 + 1;
+    fn icon(&self, theme: &Theme) -> &'static str {
+        match self.dialog_type {
+            DialogType::Error => theme.glyph("✕", "x"),
+            DialogType::Info => theme.glyph("i", "i"),
+            DialogType::Other => theme.glyph("?", "?"),
         }
     }
 
-    fn clean_area(&self, area: &Rect, buffer: &mut Buffer, bg_color: Color) {
-        for y in area.y..area.y + area.height {
-            for x in area.x..area.x + area.width {
-                if let Some(cell) = buffer.cell_mut((x, y)) {
-                    cell.reset();
-                    cell.set_bg(bg_color);
-                }
-            }
+    fn render_buttons(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        if self.buttons.is_empty() || area.height == 0 {
+            return;
+        }
+
+        let gap = 2u16;
+        let widths: Vec<u16> = self
+            .buttons
+            .iter()
+            .map(|b| UnicodeWidthStr::width(b.title.as_str()) as u16 + 4)
+            .collect();
+
+        let total: u16 = widths.iter().sum::<u16>() + gap * (self.buttons.len() as u16 - 1);
+        let mut x = area.x + area.width.saturating_sub(total) / 2;
+        let y = area.y;
+
+        for (i, button) in self.buttons.iter().enumerate() {
+            let width = widths[i];
+            let selected = i == self.selected;
+
+            let label = format!("  {}  ", button.title);
+            let style = if selected {
+                Style::default()
+                    .bg(self.colors.title_color)
+                    .fg(theme.background)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+                    .bg(theme.surface_alt)
+                    .fg(theme.text_dim)
+                    .add_modifier(Modifier::BOLD)
+            };
+
+            buf.set_string(x, y, &label, style);
+            x += width + gap;
         }
     }
 }
@@ -164,22 +196,56 @@ impl Component for Dialog {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
+        if area.width < 12 || area.height < 5 {
+            return;
+        }
+
+        ui::clear_area(buf, area, Style::default().bg(self.colors.bg_color));
+
+        let border_type = if theme.ascii { BorderType::Plain } else { BorderType::Rounded };
         let block = Block::default()
-            .title(self.dialog_type.as_ref())
             .borders(Borders::ALL)
+            .border_type(border_type)
             .border_style(Style::default().fg(self.colors.title_color))
-            .padding(Padding::horizontal(1))
-            .bg(self.colors.bg_color);
+            .title(Line::from(vec![
+                Span::raw(" "),
+                Span::styled(
+                    self.dialog_type.as_ref().to_string(),
+                    Style::default().fg(self.colors.title_color).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(" "),
+            ]))
+            .style(Style::default().bg(self.colors.bg_color));
 
         let inner = block.inner(area);
-        self.clean_area(&area, buf, self.colors.bg_color);
         block.render(area, buf);
 
-        Paragraph::new(self.message.as_str())
-            .wrap(Wrap { trim: true })
-            .style(Style::default().fg(theme.text).bg(self.colors.bg_color))
-            .render(inner, buf);
+        if inner.height < 3 {
+            return;
+        }
 
-        self.init_buttons(&inner, buf);
+        let [message_area, button_area] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(Rect {
+                x: inner.x + 2,
+                y: inner.y + 1,
+                width: inner.width.saturating_sub(4),
+                height: inner.height.saturating_sub(2),
+            });
+
+        let message = vec![Line::from(vec![
+            Span::styled(
+                self.icon(theme).to_string(),
+                Style::default().fg(self.colors.title_color).add_modifier(Modifier::BOLD),
+            ),
+            Span::raw("  "),
+            Span::styled(self.message.clone(), Style::default().fg(theme.text)),
+        ])];
+
+        Paragraph::new(message)
+            .wrap(Wrap { trim: true })
+            .style(Style::default().bg(self.colors.bg_color))
+            .render(message_area, buf);
+
+        self.render_buttons(button_area, buf, theme);
     }
 }

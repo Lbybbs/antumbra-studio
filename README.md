@@ -1,4 +1,47 @@
-<img src="./docs/content/assets/banner.svg" alt="Penumbra banner">
+# Penumbra · Antumbra Studio
+
+> 这是 [shomykohai/penumbra](https://github.com/shomykohai/penumbra) 的界面重制分支：
+> 终端界面重新设计并完整中文化，同时新增一个面向 MediaTek 设备的桌面图形工具 **Antumbra Studio**。
+> 刷机内核、协议实现与 payload 均来自上游项目，遵循 **AGPL-3.0-or-later** 发布。
+
+<p align="center">
+  <img src="./docs/content/assets/gui-dashboard.jpg" alt="Antumbra Studio" width="900">
+</p>
+
+<details>
+<summary><b>更多界面截图</b></summary>
+
+| | |
+|---|---|
+| ![](./docs/content/assets/gui-partitions.jpg) | ![](./docs/content/assets/gui-flash.jpg) |
+| ![](./docs/content/assets/gui-backup.jpg) | ![](./docs/content/assets/gui-bootloader.jpg) |
+| ![](./docs/content/assets/gui-settings.jpg) | ![](./docs/content/assets/gui-logs.jpg) |
+
+终端界面（TUI）:
+
+![](./docs/content/assets/antumbra-welcome.png)
+
+</details>
+
+## 两个前端
+
+| 前端 | 可执行文件 | 说明 |
+| --- | --- | --- |
+| GUI | `antumbra-gui` | 桌面图形界面，深色玻璃拟态风格，适合日常刷机与备份 |
+| TUI / CLI | `antumbra` | 终端界面与命令行，适合脚本化与远程环境 |
+
+### 构建与运行
+
+```sh
+# 桌面界面
+cargo run -p antumbra-gui
+
+# 终端界面
+cargo run -p antumbra -- --tui
+```
+
+Linux 需要 `libudev`、`libusb` 以及 X11/Wayland 相关开发包；Windows 需要 MediaTek VCOM 驱动。
+macOS 上通过 libusb 访问设备。
 
 ---
 
@@ -10,7 +53,8 @@ It provides flashing and readback capabilities, as well as bootloader unlocking 
 
 * Flashing, readback and erase of partitions
 * Support for both V5 (XFlash) and V6 (XML) devices
-* CLI and a TUI
+* Desktop GUI (Antumbra Studio) with a modern, fully localised interface
+* CLI and a modern, fully localised (简体中文) TUI
 * Scatter file flashing
 
 Furthermore, on vulnerable devices, the following features are also supported:

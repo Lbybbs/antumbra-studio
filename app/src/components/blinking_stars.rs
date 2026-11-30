@@ -33,7 +33,7 @@ pub struct Stars {
 
 impl Default for Stars {
     fn default() -> Self {
-        Self::new(0.8, false)
+        Self::new(0.35, false)
     }
 }
 
@@ -43,11 +43,11 @@ impl Stars {
     }
 
     pub fn sparse(compact: bool) -> Self {
-        Self::new(0.4, compact)
+        Self::new(0.2, compact)
     }
 
     pub fn dense(compact: bool) -> Self {
-        Self::new(2.0, compact)
+        Self::new(0.8, compact)
     }
 
     fn regenerate(&mut self, area: Rect) {
@@ -102,7 +102,7 @@ impl Component for Stars {
             self.regenerate(area);
         }
 
-        let style = Style::default().fg(theme.muted);
+        let style = Style::default().fg(theme.border);
         let active_chars = if self.compact { &STAR_CHARS_COMPACT } else { &STAR_CHARS };
 
         for star in &self.stars {

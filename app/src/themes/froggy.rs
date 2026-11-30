@@ -14,13 +14,24 @@ pub const fn froggy_dark() -> Theme {
         // #131820
         background: Color::Rgb(19, 24, 32),
         // #1a2027
+        surface: Color::Rgb(26, 32, 39),
+        // #23303b
+        surface_alt: Color::Rgb(35, 48, 59),
+        // #2f4150
+        border: Color::Rgb(47, 65, 80),
+
         foreground: Color::Rgb(26, 32, 39),
-        // #233a2d
         highlight: Color::Rgb(35, 58, 45),
+
         // #e8eaed
         text: Color::Rgb(232, 234, 237),
+        // #aebed0
+        text_dim: Color::Rgb(174, 190, 208),
         // #81c784
         accent: Color::Rgb(129, 199, 132),
+        // #1e3a2f
+        accent_soft: Color::Rgb(30, 58, 47),
+
         // #fc85a5
         error: Color::Rgb(252, 133, 165),
         // #ffcf72
@@ -29,7 +40,9 @@ pub const fn froggy_dark() -> Theme {
         info: Color::Rgb(167, 139, 250),
         // #4caf50
         success: Color::Rgb(76, 175, 80),
-        // #aebed0
-        muted: Color::Rgb(174, 190, 208),
+        // #7b8a9c
+        muted: Color::Rgb(123, 138, 156),
+
+        ascii: false,
     }
 }

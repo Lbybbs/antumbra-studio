@@ -71,8 +71,8 @@ impl SoCExt for SoC {
     fn segment_short(&self) -> &'static str {
         let name = self.segment_name();
 
-        match name.match_indices('/').nth(2) {
-            Some((index, _)) => &name[..index],
+        match name.find('/') {
+            Some(index) => &name[..index],
             None => name,
         }
     }
@@ -80,8 +80,8 @@ impl SoCExt for SoC {
     fn marketing_short(&self) -> Option<&str> {
         let name = self.marketing_name()?;
 
-        match name.match_indices('/').nth(2) {
-            Some((index, _)) => Some(&name[..index]),
+        match name.find('/') {
+            Some(index) => Some(&name[..index]),
             None => Some(name),
         }
     }

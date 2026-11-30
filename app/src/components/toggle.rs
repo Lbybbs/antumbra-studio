@@ -6,8 +6,9 @@
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
-use ratatui::text::Span;
-use ratatui::widgets::{Paragraph, Widget};
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 
 use crate::app::AppCtx;
 use crate::components::{Component, FormField};
@@ -43,10 +44,60 @@ impl Component for Toggle {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let display = if self.enabled { "[✓]" } else { "[ ]" };
-        let style = if self.enabled { theme.style_accent_bold() } else { theme.style_muted() };
+        if area.height == 0 || area.width < 6 {
+            return;
+        }
 
-        Paragraph::new(Span::styled(display, style)).render(area, buf);
+        let (mark, label, color) = if self.enabled {
+            (theme.glyph("◉", "(o)"), "已启用", theme.accent)
+        } else {
+            (theme.glyph("○", "( )"), "已关闭", theme.text_dim)
+        };
+
+        if area.height == 1 {
+            crate::components::ui::clear_area(buf, area, Style::default().bg(theme.surface));
+            let text = format!("{mark} {label}");
+            Paragraph::new(Line::from(Span::styled(
+                text,
+                Style::default().fg(color).add_modifier(Modifier::BOLD),
+            )))
+            .alignment(ratatui::layout::Alignment::Right)
+            .style(Style::default().bg(theme.surface))
+            .render(area, buf);
+            return;
+        }
+
+        if area.height < 3 {
+            return;
+        }
+
+        crate::components::ui::clear_area(buf, area, Style::default().bg(theme.surface));
+
+        let border_type = if theme.ascii { BorderType::Plain } else { BorderType::Rounded };
+
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(border_type)
+            .border_style(Style::default().fg(if self.enabled {
+                theme.accent
+            } else {
+                theme.border
+            }))
+            .style(Style::default().bg(theme.surface));
+
+        let inner = block.inner(area);
+        block.render(area, buf);
+
+        let line = Line::from(vec![
+            Span::styled(mark.to_string(), Style::default().fg(color).add_modifier(Modifier::BOLD)),
+            Span::raw(" "),
+            Span::styled(
+                label,
+                Style::default().fg(if self.enabled { theme.text } else { theme.text_dim }),
+            ),
+        ]);
+
+        Paragraph::new(line).style(Style::default().bg(theme.surface)).render(inner, buf);
     }
 }
 

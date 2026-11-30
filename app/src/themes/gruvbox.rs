@@ -13,14 +13,25 @@ pub const fn gruvbox_light() -> Theme {
         is_dark: false,
         // #fbf1c7
         background: Color::Rgb(251, 241, 199),
-        // #3c3836
-        foreground: Color::Rgb(60, 56, 54),
+        // #f2e5bc
+        surface: Color::Rgb(242, 229, 188),
         // #ebdbb2
+        surface_alt: Color::Rgb(235, 219, 178),
+        // #d5c4a1
+        border: Color::Rgb(213, 196, 161),
+
+        foreground: Color::Rgb(60, 56, 54),
         highlight: Color::Rgb(235, 219, 178),
+
         // #3c3836
         text: Color::Rgb(60, 56, 54),
+        // #7c6f64
+        text_dim: Color::Rgb(124, 111, 100),
         // #af3a03 faded_orange
         accent: Color::Rgb(175, 58, 3),
+        // #efdcb4
+        accent_soft: Color::Rgb(239, 220, 180),
+
         // #9d0006 faded_red
         error: Color::Rgb(157, 0, 6),
         // #b57614 faded_yellow
@@ -31,6 +42,8 @@ pub const fn gruvbox_light() -> Theme {
         success: Color::Rgb(121, 116, 14),
         // #7c6f64 dark4
         muted: Color::Rgb(124, 111, 100),
+
+        ascii: false,
     }
 }
 
@@ -41,14 +54,25 @@ pub const fn gruvbox_dark() -> Theme {
         is_dark: true,
         // #282828
         background: Color::Rgb(40, 40, 40),
-        // #ebdbb2
-        foreground: Color::Rgb(235, 219, 178),
+        // #32302f
+        surface: Color::Rgb(50, 48, 47),
         // #3c3836
+        surface_alt: Color::Rgb(60, 56, 54),
+        // #504945
+        border: Color::Rgb(80, 73, 69),
+
+        foreground: Color::Rgb(235, 219, 178),
         highlight: Color::Rgb(60, 56, 54),
+
         // #ebdbb2
         text: Color::Rgb(235, 219, 178),
+        // #a89984
+        text_dim: Color::Rgb(168, 153, 132),
         // #fe8019 bright_orange
         accent: Color::Rgb(254, 128, 25),
+        // #4a3826
+        accent_soft: Color::Rgb(74, 56, 38),
+
         // #fb4934 bright_red
         error: Color::Rgb(251, 73, 52),
         // #fabd2f bright_yellow
@@ -59,5 +83,7 @@ pub const fn gruvbox_dark() -> Theme {
         success: Color::Rgb(184, 187, 38),
         // #a89984 light4
         muted: Color::Rgb(168, 153, 132),
+
+        ascii: false,
     }
 }

@@ -2,17 +2,20 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
     SPDX-FileCopyrightText: 2026 Shomy
 */
+#![allow(dead_code)]
 
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent};
-use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::prelude::*;
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::widgets::{Paragraph, Widget};
 
 use crate::app::AppCtx;
 use crate::components::FormField;
-use crate::components::layout::{MainLayout, get_scrollable_rect};
+use crate::components::layout::get_scrollable_rect;
+use crate::components::ui::{self, Shell};
+use crate::i18n;
 use crate::themes::Theme;
 
 type OnChangeCallback = Box<dyn Fn(&mut AppCtx, &str, &str) + Send + Sync>;
@@ -54,6 +57,9 @@ pub struct FormPage<F: FormField> {
 }
 
 impl<F: FormField> FormPage<F> {
+    const ROW_HEIGHT: u16 = 2;
+    const SECTION_GAP: u16 = 1;
+
     pub fn new(sections: Vec<FormSection<F>>) -> Self {
         Self { sections, selected_idx: 0, scroll_y: 0, on_change: None }
     }
@@ -129,6 +135,7 @@ impl<F: FormField> FormPage<F> {
         &mut self.sections
     }
 
+    /// Draws the application chrome plus the settings form.
     pub fn render_form(
         &mut self,
         area: Rect,
@@ -137,190 +144,269 @@ impl<F: FormField> FormPage<F> {
         title: &str,
         help_text: &str,
     ) {
-        // TODO: Make macros because, please.
-        MainLayout::new().with_footer(help_text).render(area, buf, theme, |content_area, buf| {
-            let inner_layout = Layout::default()
-                .direction(Direction::Vertical)
-                .constraints([
-                    Constraint::Length(3), // Title
-                    Constraint::Min(1),    // Form
-                ])
-                .margin(2)
-                .split(content_area);
+        let body = ui::render_shell(area, buf, theme, Shell::new(title, help_text));
+        self.render_body(body, buf, theme);
+    }
 
-            Paragraph::new(title)
-                .alignment(Alignment::Center)
-                .style(theme.style_title())
-                .render(inner_layout[0], buf);
+    /// Draws only the form, inside an already prepared area.
+    pub fn render_body(&mut self, content_area: Rect, buf: &mut Buffer, theme: &Theme) {
+        if content_area.height < 5 {
+            return;
+        }
 
-            let list_center = Layout::default()
-                .direction(Direction::Horizontal)
-                .constraints([Constraint::Fill(1), Constraint::Length(80), Constraint::Fill(1)])
-                .split(inner_layout[1])[1];
+        let column_width = content_area.width.saturating_sub(8).min(92);
+        let list_center = Rect {
+            x: content_area.x + (content_area.width.saturating_sub(column_width)) / 2,
+            y: content_area.y + 1,
+            width: column_width,
+            height: content_area.height.saturating_sub(2),
+        };
 
-            let total_items = self.total_items();
-            let mut target_top = 0u16;
-            let mut target_bottom = 0u16;
-            let mut global_idx = 0;
-            let mut v_y = 0u16;
+        let total_items = self.total_items();
 
-            for section in &self.sections {
-                let section_height = (section.items.len() as u16 * 4).saturating_add(2);
-                let inner_v_y = v_y.saturating_add(1);
+        // Locate the selected row so it can be scrolled into view.
+        let mut target_top = 0u16;
+        let mut target_bottom = 0u16;
+        let mut global_idx = 0;
+        let mut v_y = 0u16;
 
-                for (local_idx, _) in section.items.iter().enumerate() {
-                    let item_v_y = inner_v_y + (local_idx as u16 * 4);
-                    if global_idx == self.selected_index() {
-                        target_top = item_v_y;
-                        target_bottom = item_v_y.saturating_add(4);
-                    }
-                    global_idx += 1;
+        for section in &self.sections {
+            let section_height = section.items.len() as u16 * Self::ROW_HEIGHT + 2;
+            let inner_v_y = v_y.saturating_add(1);
+
+            for local_idx in 0..section.items.len() {
+                let item_v_y = inner_v_y + (local_idx as u16 * Self::ROW_HEIGHT);
+                if global_idx == self.selected_index() {
+                    target_top = item_v_y;
+                    target_bottom = item_v_y.saturating_add(Self::ROW_HEIGHT);
                 }
-                v_y += section_height.saturating_add(1);
+                global_idx += 1;
             }
+            v_y += section_height + Self::SECTION_GAP;
+        }
 
-            let back_v_y = v_y;
-            let back_height = 3u16;
-            if self.selected_idx == total_items {
-                target_top = back_v_y;
-                target_bottom = back_v_y + back_height;
-            }
+        let back_v_y = v_y;
+        let back_height = 2u16;
+        if self.selected_idx == total_items {
+            target_top = back_v_y;
+            target_bottom = back_v_y + back_height;
+        }
 
-            v_y += back_height;
-            let total_v_height = v_y;
+        v_y += back_height;
+        let total_v_height = v_y;
 
-            let visible_height = list_center.height;
-            if target_bottom > self.scroll_y + visible_height {
-                self.scroll_y = target_bottom.saturating_sub(visible_height);
-            }
-            if target_top < self.scroll_y {
-                self.scroll_y = target_top;
-            }
-            let max_scroll = total_v_height.saturating_sub(visible_height);
-            self.scroll_y = self.scroll_y.min(max_scroll);
+        let visible_height = list_center.height;
+        if target_bottom > self.scroll_y + visible_height {
+            self.scroll_y = target_bottom.saturating_sub(visible_height);
+        }
+        if target_top < self.scroll_y {
+            self.scroll_y = target_top;
+        }
+        let max_scroll = total_v_height.saturating_sub(visible_height);
+        self.scroll_y = self.scroll_y.min(max_scroll);
 
-            let scroll_y = self.scroll_y;
+        // Center the form vertically when everything fits.
+        let mut list_center = list_center;
+        if total_v_height < list_center.height {
+            let offset = (list_center.height - total_v_height) / 2;
+            list_center.y += offset;
+            list_center.height -= offset;
+        }
 
-            global_idx = 0;
-            let mut current_v_y = 0u16;
+        let scroll_y = self.scroll_y;
 
-            for section in &mut self.sections {
-                let section_height = (section.items.len() as u16 * 4).saturating_add(2);
-                let section_area = get_scrollable_rect(
-                    current_v_y,
-                    section_height,
-                    list_center.x,
-                    list_center.width,
-                    scroll_y,
-                    list_center,
-                );
+        global_idx = 0;
+        let mut current_v_y = 0u16;
 
-                if section_area.height > 0 && section_area.width > 0 {
-                    Block::default()
-                        .title(format!(" {} ", section.title))
-                        .borders(Borders::ALL)
-                        .border_style(Style::default().fg(theme.muted))
-                        .render(section_area, buf);
-                }
+        for section in &mut self.sections {
+            let section_height = section.items.len() as u16 * Self::ROW_HEIGHT + 2;
 
-                let inner_v_y = current_v_y.saturating_add(1);
-                let inner_x = list_center.x.saturating_add(1);
-                let inner_width = list_center.width.saturating_sub(4);
-
-                for (local_idx, item) in section.items.iter_mut().enumerate() {
-                    let active = global_idx == self.selected_idx;
-                    let item_v_y = inner_v_y + (local_idx as u16 * 4);
-                    let item_area = get_scrollable_rect(
-                        item_v_y,
-                        4,
-                        inner_x,
-                        inner_width,
-                        scroll_y,
-                        list_center,
-                    );
-
-                    if item_area.height > 0 && item_area.width > 0 {
-                        let chunks = Layout::default()
-                            .constraints([Constraint::Length(1), Constraint::Length(3)])
-                            .split(item_area);
-
-                        if chunks[0].height > 0 {
-                            let label_style = theme.style_label(active);
-                            let highlight_symbol = if active { "> " } else { "  " };
-
-                            let line = Line::from(vec![
-                                Span::styled(highlight_symbol, label_style),
-                                Span::styled(item.label, label_style),
-                                Span::styled(" - ", theme.style_description()),
-                                Span::styled(item.description, theme.style_description()),
-                            ]);
-                            Paragraph::new(vec![line]).render(chunks[0], buf);
-                        }
-
-                        if chunks[1].height > 0 {
-                            let mut field_area = chunks[1];
-                            field_area.x = field_area.x.saturating_add(2);
-                            field_area.width = field_area.width.saturating_sub(2);
-
-                            item.field.render(field_area, buf, theme);
-                        }
-                    }
-                    global_idx += 1;
-                }
-                current_v_y += section_height.saturating_add(1);
-            }
-
-            let back_area = get_scrollable_rect(
-                back_v_y,
-                back_height,
+            let section_rect = get_scrollable_rect(
+                current_v_y,
+                section_height,
                 list_center.x,
                 list_center.width,
                 scroll_y,
                 list_center,
             );
-            if back_area.height > 0 && back_area.width > 0 {
-                let back_btn_style = if self.selected_idx == total_items {
-                    theme.style_accent()
-                } else {
-                    theme.style_muted_bold()
-                };
 
-                Paragraph::new(" [ Back ] ")
-                    .alignment(Alignment::Center)
-                    .style(back_btn_style)
-                    .render(back_area, buf);
+            if section_rect.height == section_height && section_rect.width > 0 {
+                ui::draw_panel(buf, section_rect, section.title, false, theme);
             }
 
-            current_v_y = 0;
-            for section in &mut self.sections {
-                let inner_v_y = current_v_y.saturating_add(1);
-                for (local_idx, item) in section.items.iter_mut().enumerate() {
-                    let item_v_y = inner_v_y + (local_idx as u16 * 4);
-                    let item_area = get_scrollable_rect(
-                        item_v_y,
-                        4,
-                        list_center.x.saturating_add(1),
-                        list_center.width.saturating_sub(4),
-                        scroll_y,
-                        list_center,
-                    );
+            let inner_v_y = current_v_y.saturating_add(1);
+            let inner_x = list_center.x.saturating_add(2);
+            let inner_width = list_center.width.saturating_sub(4);
 
-                    if item_area.height > 0 && item_area.width > 0 {
-                        let chunks = Layout::default()
-                            .constraints([Constraint::Length(1), Constraint::Length(3)])
-                            .split(item_area);
+            for (local_idx, item) in section.items.iter_mut().enumerate() {
+                let active = global_idx == self.selected_idx;
+                let item_v_y = inner_v_y + (local_idx as u16 * Self::ROW_HEIGHT);
+                let item_area = get_scrollable_rect(
+                    item_v_y,
+                    Self::ROW_HEIGHT,
+                    inner_x,
+                    inner_width,
+                    scroll_y,
+                    list_center,
+                );
 
-                        let mut overlay_area = chunks[1];
-                        overlay_area.x = overlay_area.x.saturating_add(2);
-                        overlay_area.width = overlay_area.width.saturating_sub(2);
-
-                        item.field.render_overlay(overlay_area, buf, theme);
-                    }
+                if item_area.height == Self::ROW_HEIGHT && item_area.width > 8 {
+                    Self::render_item(item, item_area, active, buf, theme);
                 }
-                let section_height = (section.items.len() as u16 * 4).saturating_add(2);
-                current_v_y += section_height.saturating_add(1);
+
+                global_idx += 1;
             }
-        });
+
+            current_v_y += section_height + Self::SECTION_GAP;
+        }
+
+        // Second pass so dropdown overlays sit above the neighbours.
+        current_v_y = 0;
+        for section in &mut self.sections {
+            let inner_v_y = current_v_y.saturating_add(1);
+
+            for (local_idx, item) in section.items.iter_mut().enumerate() {
+                let item_v_y = inner_v_y + (local_idx as u16 * Self::ROW_HEIGHT);
+                let item_area = get_scrollable_rect(
+                    item_v_y,
+                    Self::ROW_HEIGHT,
+                    list_center.x.saturating_add(2),
+                    list_center.width.saturating_sub(4),
+                    scroll_y,
+                    list_center,
+                );
+
+                if item_area.height == Self::ROW_HEIGHT && item_area.width > 8 {
+                    let value_width = Self::value_width(item_area.width);
+                    let field_area = Rect {
+                        x: item_area.x + item_area.width.saturating_sub(value_width),
+                        y: item_area.y,
+                        width: value_width,
+                        height: 1,
+                    };
+                    item.field.render_overlay(field_area, buf, theme);
+                }
+            }
+
+            current_v_y += section.items.len() as u16 * Self::ROW_HEIGHT + 2 + Self::SECTION_GAP;
+        }
+
+        // Back button.
+        let back_area = get_scrollable_rect(
+            back_v_y,
+            back_height,
+            list_center.x,
+            list_center.width,
+            scroll_y,
+            list_center,
+        );
+
+        if back_area.height > 0 && back_area.width > 0 {
+            let selected = self.selected_idx == total_items;
+            let style = if selected { theme.style_chip() } else { theme.style_muted_bold() };
+
+            let line = Line::from(vec![
+                Span::styled(format!("  {}  ", i18n::BACK), style),
+                if selected {
+                    Span::styled(" [Enter]", theme.style_faint())
+                } else {
+                    Span::raw("")
+                },
+            ]);
+
+            Paragraph::new(line)
+                .alignment(Alignment::Center)
+                .style(Style::default().bg(theme.background))
+                .render(back_area, buf);
+        }
+
+        self.render_scrollbar(list_center, buf, theme, total_v_height);
+    }
+
+    fn value_width(width: u16) -> u16 {
+        (width * 42 / 100).clamp(16, 42).min(width.saturating_sub(10))
+    }
+
+    fn render_item(
+        item: &mut FormItem<F>,
+        area: Rect,
+        active: bool,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) {
+        let [label_row, desc_row] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(area);
+
+        ui::clear_area(
+            buf,
+            label_row,
+            Style::default().bg(if active { theme.surface_alt } else { theme.surface }),
+        );
+        ui::clear_area(buf, desc_row, Style::default().bg(theme.surface));
+
+        if active {
+            buf.set_style(label_row, theme.style_selected());
+            buf.set_string(
+                label_row.x.saturating_sub(1),
+                label_row.y,
+                theme.glyph("▎", "|"),
+                Style::default().fg(theme.accent).bg(theme.surface_alt),
+            );
+        }
+
+        let value_width = Self::value_width(label_row.width);
+        let [label_area, value_area] =
+            Layout::horizontal([Constraint::Min(10), Constraint::Length(value_width)])
+                .areas(label_row);
+
+        let label_style = if active {
+            Style::default().fg(theme.accent).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(theme.text)
+        };
+
+        Paragraph::new(Line::from(Span::styled(
+            ui::truncate(item.label, label_area.width),
+            label_style,
+        )))
+        .style(Style::default().bg(if active { theme.surface_alt } else { theme.surface }))
+        .render(label_area, buf);
+
+        item.field.render(value_area, buf, theme);
+
+        let desc_area = Rect {
+            x: desc_row.x + 2,
+            y: desc_row.y,
+            width: desc_row.width.saturating_sub(2),
+            height: 1,
+        };
+
+        Paragraph::new(Line::from(Span::styled(
+            ui::truncate(item.description, desc_area.width),
+            Style::default().fg(theme.muted),
+        )))
+        .style(Style::default().bg(theme.surface))
+        .render(desc_area, buf);
+    }
+
+    fn render_scrollbar(&self, area: Rect, buf: &mut Buffer, theme: &Theme, total_height: u16) {
+        if total_height <= area.height || area.width == 0 {
+            return;
+        }
+
+        let x = area.x + area.width - 1;
+
+        for y in area.y..area.y + area.height {
+            buf.set_string(x, y, theme.glyph("│", "|"), Style::default().fg(theme.border));
+        }
+
+        let thumb = (self.scroll_y * area.height / total_height) as u16;
+        buf.set_string(
+            x,
+            area.y + thumb.min(area.height.saturating_sub(1)),
+            theme.glyph("┃", "#"),
+            Style::default().fg(theme.accent),
+        );
     }
 
     pub fn handle_form_input(&mut self, ctx: &mut AppCtx, key: KeyEvent) -> bool {

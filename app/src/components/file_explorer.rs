@@ -11,10 +11,12 @@ use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::prelude::Buffer;
 use ratatui::style::{Modifier, Style};
-use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget, WidgetRef};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Paragraph, Widget, WidgetRef};
 use ratatui_explorer::{FileExplorer as Inner, Theme as ExplorerTheme};
 
 use crate::components::Component;
+use crate::components::ui;
 use crate::themes::Theme;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,7 +176,7 @@ impl FileExplorer {
         }
 
         if name == "." || name == ".." || name.chars().any(std::path::is_separator) {
-            self.last_error = Some(format!("Invalid folder name: {name}"));
+            self.last_error = Some(format!("无效的文件夹名：{name}"));
             return;
         }
 
@@ -185,11 +187,11 @@ impl FileExplorer {
                 self.last_error = None;
                 let cwd = self.inner.cwd().clone();
                 if let Err(e) = self.inner.set_cwd(cwd) {
-                    self.last_error = Some(format!("Created, but couldn't refresh listing: {e}"));
+                    self.last_error = Some(format!("已创建，但无法刷新目录：{e}"));
                 }
             }
             Err(e) => {
-                self.last_error = Some(format!("Couldn't create '{name}': {e}"));
+                self.last_error = Some(format!("无法创建“{name}”：{e}"));
             }
         }
     }
@@ -197,13 +199,11 @@ impl FileExplorer {
 
 impl Component for FileExplorer {
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(BorderType::Rounded)
-            .border_style(Style::default().fg(theme.accent))
-            .style(Style::default().bg(theme.background))
-            .title(format!(" {} ", self.title));
+        if area.width < 10 || area.height < 5 {
+            return;
+        }
 
+        let block = ui::panel(&self.title, true, theme);
         let inner_area = block.inner(area);
         block.render(area, buf);
 
@@ -212,51 +212,77 @@ impl Component for FileExplorer {
             .constraints([Constraint::Length(1), Constraint::Min(0), Constraint::Length(1)])
             .areas(inner_area);
 
-        let header_text = if let Some(input) = &self.new_folder_input {
-            format!(" 📁 New folder: {input}█ ")
+        let header_line = if let Some(input) = &self.new_folder_input {
+            Line::from(vec![
+                Span::styled(
+                    format!(" {} ", crate::i18n::EXPLORER_NEW_FOLDER),
+                    Style::default()
+                        .bg(theme.accent_soft)
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(" "),
+                Span::styled(input.clone(), Style::default().fg(theme.text)),
+                Span::styled(theme.glyph("▌", "_").to_string(), Style::default().fg(theme.accent)),
+            ])
         } else if let Some(err) = &self.last_error {
-            format!(" ⚠ {err} ")
+            Line::from(vec![
+                Span::styled(
+                    format!(" {} ", theme.glyph("!", "!")),
+                    Style::default().bg(theme.error).fg(theme.background),
+                ),
+                Span::raw(" "),
+                Span::styled(err.clone(), Style::default().fg(theme.error)),
+            ])
         } else {
             let path_str = self.inner.cwd().display().to_string();
-            format!(" 📂 {path_str} ")
+            Line::from(vec![
+                Span::styled(
+                    format!(" {} ", crate::i18n::EXPLORER_PATH),
+                    Style::default().bg(theme.surface_alt).fg(theme.text_dim),
+                ),
+                Span::raw(" "),
+                Span::styled(
+                    ui::truncate(&path_str, hdr.width.saturating_sub(14)),
+                    Style::default().fg(theme.accent).add_modifier(Modifier::BOLD),
+                ),
+            ])
         };
-        let header = Paragraph::new(header_text)
-            .style(Style::default().fg(theme.accent).add_modifier(Modifier::BOLD));
 
-        header.render(hdr, buf);
+        Paragraph::new(header_line).style(Style::default().bg(theme.surface)).render(hdr, buf);
+
         self.inner.set_theme(
             ExplorerTheme::default()
                 .with_dir_style(Style::default().fg(theme.accent).add_modifier(Modifier::BOLD))
                 .with_highlight_item_style(
                     Style::default()
-                        .bg(theme.accent)
-                        .fg(theme.background)
+                        .bg(theme.surface_alt)
+                        .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 )
                 .with_item_style(Style::default().fg(theme.text))
                 .with_highlight_dir_style(
                     Style::default()
-                        .bg(theme.accent)
-                        .fg(theme.background)
+                        .bg(theme.surface_alt)
+                        .fg(theme.accent)
                         .add_modifier(Modifier::BOLD),
                 )
-                .with_style(Style::default().fg(theme.text)),
+                .with_style(Style::default().fg(theme.text).bg(theme.surface)),
         );
 
         self.inner.widget().render_ref(explorer, buf);
 
         let help_text = if self.new_folder_input.is_some() {
-            " [Enter] Create • [Esc] Cancel "
+            "[Enter] 创建   •   [Esc] 取消"
         } else if self.directories_only {
-            " [↑/↓] Nav • [Space] Select Dir • [Ctrl+N] New Folder • [Esc] Cancel "
+            "[↑/↓] 导航   •   [Space] 选择当前目录   •   [Ctrl+N] 新建文件夹   •   [Esc] 取消"
         } else {
-            " [↑/↓] Nav • [Enter] Select • [Ctrl+N] New Folder • [Esc] Cancel "
+            "[↑/↓] 导航   •   [Enter] 选择   •   [Ctrl+N] 新建文件夹   •   [Esc] 取消"
         };
 
-        let help = Paragraph::new(help_text)
+        Paragraph::new(ui::hint_line(help_text, theme))
             .alignment(Alignment::Center)
-            .style(Style::default().fg(theme.muted));
-
-        help.render(help_block, buf);
+            .style(Style::default().bg(theme.surface))
+            .render(help_block, buf);
     }
 }

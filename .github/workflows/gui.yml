@@ -1,0 +1,78 @@
+name: GUI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app-gui/**"
+      - "core/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/gui.yml"
+  pull_request:
+    paths:
+      - "app-gui/**"
+      - "core/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            artifact: antumbra-gui-macos-aarch64
+            binary: target/release/antumbra-gui
+
+          - name: Linux (x86_64)
+            os: ubuntu-latest
+            artifact: antumbra-gui-linux-x86_64
+            binary: target/release/antumbra-gui
+
+          - name: Windows (x86_64)
+            os: windows-latest
+            artifact: antumbra-gui-windows-x86_64
+            binary: target/release/antumbra-gui.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: gui-${{ matrix.os }}
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libudev-dev \
+            libusb-1.0-0-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+
+      - name: Build GUI
+        run: cargo build --release -p antumbra-gui
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 14

@@ -9,17 +9,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 
 use crate::app::{AppCtx, AppPage};
 use crate::components::{
-    Component,
-    Dropdown,
-    DropdownOption,
-    FormField,
-    FormItem,
-    FormPage,
-    FormSection,
-    Stars,
-    TextInput,
-    Toggle,
+    Component, Dropdown, DropdownOption, FormField, FormItem, FormPage, FormSection, Stars,
+    TextInput, Toggle,
 };
+use crate::i18n;
 use crate::pages::Page;
 use crate::themes::load_themes;
 
@@ -140,9 +133,9 @@ impl OptionsPage {
             .into_iter()
             .map(|(id, constructor)| {
                 let theme_data = constructor();
-                let variant = if theme_data.is_dark { "dark" } else { "light" };
+                let variant = if theme_data.is_dark { "深色" } else { "浅色" };
                 DropdownOption {
-                    label: format!("{} ({})", theme_data.name, variant),
+                    label: format!("{} · {}", theme_data.name, variant),
                     value: id.to_string(),
                 }
             })
@@ -154,7 +147,9 @@ impl OptionsPage {
     fn apply_theme(ctx: &mut AppCtx, theme_id: &str) {
         let themes = load_themes();
         if let Some(constructor) = themes.get(theme_id) {
-            ctx.theme = constructor();
+            let mut theme = constructor();
+            theme.ascii = ctx.config.tui.compatibility_mode;
+            ctx.theme = theme;
         }
     }
 
@@ -163,6 +158,7 @@ impl OptionsPage {
         let mut config = ctx.config.as_ref().clone();
         config.tui.compatibility_mode = is_compact;
         ctx.replace_config(config);
+        ctx.theme.ascii = is_compact;
     }
 
     fn apply_show_stars(ctx: &mut AppCtx, value: &str) {
@@ -175,36 +171,55 @@ impl OptionsPage {
 
 declare_options! {
     sections: [
-        ("INTERFACE", [
+        (i18n::SECTION_INTERFACE, [
             (
                 tui.theme,
-                "Antumbra Theme",
-                "Visual style for Antumbra",
+                i18n::OPT_THEME,
+                i18n::OPT_THEME_DESC,
                 dropdown,
                 options: OptionsPage::build_theme_options(),
                 on_change: OptionsPage::apply_theme,
             ),
             (
                 tui.compatibility_mode,
-                "Compatibility Mode",
-                "Use standard ASCII characters for stars (*, +, .)",
+                i18n::OPT_COMPAT,
+                i18n::OPT_COMPAT_DESC,
                 toggle,
                 on_change: OptionsPage::apply_compatibility_mode,
             ),
             (
                 tui.show_stars,
-                "Show stars",
-                "Display animated stars in the background",
+                i18n::OPT_STARS,
+                i18n::OPT_STARS_DESC,
                 toggle,
                 on_change: OptionsPage::apply_show_stars,
             ),
-
         ]),
-        ("AUTH", [
-            (auth.online_auth, "Online Auth", "Enable remote auth for SLA", toggle),
-            (auth.endpoint, "Endpoint", "Auth endpoint URL", text),
-            (auth.username, "Username", "Account username", text),
-            (auth.password, "Password", "Account password", masked),
+        (i18n::SECTION_AUTH, [
+            (
+                auth.online_auth,
+                i18n::OPT_ONLINE_AUTH,
+                i18n::OPT_ONLINE_AUTH_DESC,
+                toggle
+            ),
+            (
+                auth.endpoint,
+                i18n::OPT_ENDPOINT,
+                i18n::OPT_ENDPOINT_DESC,
+                text
+            ),
+            (
+                auth.username,
+                i18n::OPT_USERNAME,
+                i18n::OPT_USERNAME_DESC,
+                text
+            ),
+            (
+                auth.password,
+                i18n::OPT_PASSWORD,
+                i18n::OPT_PASSWORD_DESC,
+                masked
+            ),
         ]),
     ]
 }
@@ -216,7 +231,6 @@ impl Page for OptionsPage {
 
         if ctx.config.tui.show_stars {
             self.stars.compact = ctx.config.tui.compatibility_mode;
-
             self.stars.render(area, f.buffer_mut(), &ctx.theme);
         }
 
@@ -224,8 +238,8 @@ impl Page for OptionsPage {
             area,
             f.buffer_mut(),
             &ctx.theme,
-            "SETTINGS",
-            "[↑/↓] Navigate   •   [Tab] Next   •   [Esc] Back",
+            i18n::SETTINGS_TITLE,
+            "[↑/↓] 导航   •   [Tab] 下一个   •   [Enter] 编辑   •   [Esc] 返回",
         );
     }
 

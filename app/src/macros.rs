@@ -75,7 +75,7 @@ macro_rules! show_dialog {
     ($ctx:expr, $builder_fn:ident, $msg:expr) => {
         $ctx.dialog = Some(
             $crate::components::DialogBuilder::$builder_fn($msg, &$ctx.theme)
-                .button($crate::components::DialogButton::new("OK", || {}))
+                .button($crate::components::DialogButton::new("确定", || {}))
                 .build()
                 .unwrap(),
         );
@@ -114,8 +114,8 @@ macro_rules! confirm_dialog {
     ($ctx:expr, $msg:expr, $on_confirm:expr, $on_cancel:expr) => {
         $ctx.dialog = Some(
             $crate::components::DialogBuilder::other($msg, &$ctx.theme)
-                .button($crate::components::DialogButton::new("Yes", $on_confirm))
-                .button($crate::components::DialogButton::new("No", $on_cancel))
+                .button($crate::components::DialogButton::new("是", $on_confirm))
+                .button($crate::components::DialogButton::new("否", $on_cancel))
                 .build()
                 .unwrap(),
         );

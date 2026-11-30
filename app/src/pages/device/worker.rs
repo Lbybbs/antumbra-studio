@@ -90,7 +90,7 @@ fn run_worker(
             Ok(da) => Some(da),
             Err(e) => {
                 let _ = event_tx.send(DeviceEvent::Fatal(format!(
-                    "Invalid DA file: {e}.\nPick a valid DA from the main menu."
+                    "DA 文件无效：{e}\n请在主菜单重新选择有效的 DA 文件。"
                 )));
                 return;
             }
@@ -103,7 +103,7 @@ fn run_worker(
             Ok(pl) => Some(pl),
             Err(e) => {
                 let _ = event_tx.send(DeviceEvent::Fatal(format!(
-                    "Invalid Preloader file: {e}.\nPick a valid preloader from the main menu."
+                    "Preloader 文件无效：{e}\n请在主菜单重新选择有效的 Preloader 文件。"
                 )));
                 return;
             }
@@ -120,7 +120,7 @@ fn run_worker(
             Ok(Some(port)) => break port,
             Ok(None) => {}
             Err(e) => {
-                let message = format!("Waiting for device: {e}");
+                let message = format!("等待设备接入：{e}");
 
                 if last_error.as_ref() != Some(&message) {
                     let _ = event_tx.send(DeviceEvent::HeaderStatus(message.clone()));
@@ -158,20 +158,20 @@ fn run_worker(
     let mut dev: Device<'_, PortType> = match builder.build() {
         Ok(dev) => dev,
         Err(e) => {
-            let _ = event_tx.send(DeviceEvent::Error(format!("Failed to build device: {e}")));
+            let _ = event_tx.send(DeviceEvent::Error(format!("设备初始化失败：{e}")));
             let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
             return;
         }
     };
 
     if let Err(e) = dev.init() {
-        let _ = event_tx.send(DeviceEvent::Error(format!("Init failed: {e}")));
+        let _ = event_tx.send(DeviceEvent::Error(format!("初始化失败：{e}")));
         let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
         return;
     }
 
     if let Err(e) = dev.enter_da_mode() {
-        let _ = event_tx.send(DeviceEvent::Error(format!("Entering DA mode failed: {e}")));
+        let _ = event_tx.send(DeviceEvent::Error(format!("进入 DA 模式失败：{e}")));
         let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
         return;
     }
@@ -204,7 +204,7 @@ fn run_worker(
         match cmd {
             DeviceCommand::RunAction(idx) => {
                 let Some(action) = registry.get(idx) else {
-                    let _ = event_tx.send(DeviceEvent::Error("Unknown action".into()));
+                    let _ = event_tx.send(DeviceEvent::Error("未知操作".into()));
                     continue;
                 };
 
@@ -242,7 +242,7 @@ fn run_worker(
                 let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
 
                 dev.shutdown().unwrap_or_else(|e| {
-                    let _ = event_tx.send(DeviceEvent::Error(format!("Shutdown failed: {e}")));
+                    let _ = event_tx.send(DeviceEvent::Error(format!("关闭设备失败：{e}")));
                 });
                 break;
             }

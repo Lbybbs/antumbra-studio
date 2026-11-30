@@ -17,8 +17,9 @@ pub mod progress_bar;
 pub mod selectable_list;
 pub mod text_input;
 pub mod toggle;
+pub mod ui;
 
-pub use activity_indicator::{ActivityExt, ActivityIndicator, Badge};
+pub use activity_indicator::{ActivityExt, Badge};
 pub use blinking_stars::Stars;
 pub use description_menu::{DescriptionMenu, DescriptionMenuItem};
 pub use dialog::{DialogBuilder, DialogButton};

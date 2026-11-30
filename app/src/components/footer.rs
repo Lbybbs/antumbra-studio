@@ -2,16 +2,20 @@
     SPDX-License-Identifier: AGPL-3.0-or-later
     SPDX-FileCopyrightText: 2026 Shomy
 */
+#![allow(dead_code)]
 
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Alignment, Rect};
+use ratatui::layout::Alignment;
+use ratatui::layout::Rect;
 use ratatui::style::Style;
-use ratatui::text::{Line, Span};
-use ratatui::widgets::Widget;
+use ratatui::widgets::{Paragraph, Widget};
 
+use crate::components::ui;
 use crate::themes::Theme;
 
-#[derive(Debug, Clone)]
+/// A single line of keycap hints, e.g. `[↑/↓] 导航  ·  [Enter] 选择`.
+///
+/// The `[key]` syntax is kept so hints can be written inline as plain strings.
 pub struct Footer {
     text: String,
     alignment: Alignment,
@@ -34,44 +38,13 @@ impl Footer {
     }
 
     pub fn render(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        if area.height == 0 || self.text.is_empty() {
+        if area.height == 0 || self.text.is_empty() || area.width == 0 {
             return;
         }
 
-        let mut spans = Vec::new();
-        let mut current_text = String::new();
-        let mut in_bracket = false;
-
-        for c in self.text.chars() {
-            if c == '[' {
-                if !current_text.is_empty() {
-                    spans
-                        .push(Span::styled(current_text.clone(), Style::default().fg(theme.muted)));
-                    current_text.clear();
-                }
-                in_bracket = true;
-                current_text.push(c);
-            } else if c == ']' && in_bracket {
-                current_text.push(c);
-                spans.push(Span::styled(current_text.clone(), Style::default().fg(theme.accent)));
-                current_text.clear();
-                in_bracket = false;
-            } else {
-                current_text.push(c);
-            }
-        }
-
-        if !current_text.is_empty() {
-            let style = if in_bracket {
-                Style::default().fg(theme.accent)
-            } else {
-                Style::default().fg(theme.muted)
-            };
-            spans.push(Span::styled(current_text, style));
-        }
-
-        ratatui::widgets::Paragraph::new(Line::from(spans))
+        Paragraph::new(ui::hint_line(&self.text, theme))
             .alignment(self.alignment)
+            .style(Style::default().bg(theme.background))
             .render(area, buf);
     }
 }

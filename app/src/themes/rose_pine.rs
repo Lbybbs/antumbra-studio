@@ -13,14 +13,25 @@ pub const fn rose_pine_moon() -> Theme {
         is_dark: true,
         // #232136
         background: Color::Rgb(35, 33, 54),
+        // #2a273f
+        surface: Color::Rgb(42, 39, 63),
         // #393552
-        foreground: Color::Rgb(57, 53, 82),
-        // ##2a283e
-        highlight: Color::Rgb(42, 40, 62),
+        surface_alt: Color::Rgb(57, 53, 82),
+        // #44415a
+        border: Color::Rgb(68, 65, 90),
+
+        foreground: Color::Rgb(42, 39, 63),
+        highlight: Color::Rgb(57, 53, 82),
+
         // #e0def4
         text: Color::Rgb(224, 222, 244),
+        // #908caa
+        text_dim: Color::Rgb(144, 140, 170),
         // #ea9a97
         accent: Color::Rgb(234, 154, 151),
+        // #3d3050
+        accent_soft: Color::Rgb(61, 48, 80),
+
         // #eb6f92
         error: Color::Rgb(235, 111, 146),
         // #f6c177
@@ -31,5 +42,7 @@ pub const fn rose_pine_moon() -> Theme {
         success: Color::Rgb(196, 167, 231),
         // #6e6a86
         muted: Color::Rgb(110, 106, 134),
+
+        ascii: false,
     }
 }

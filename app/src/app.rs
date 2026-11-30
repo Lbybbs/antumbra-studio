@@ -15,8 +15,8 @@ use ratatui::widgets::Block;
 use ratatui::{DefaultTerminal, Frame};
 
 use crate::cli::CliArgs;
+use crate::components::Component;
 use crate::components::dialog::{Dialog, DialogBuilder};
-use crate::components::{Component, RectExt};
 use crate::config::AntumbraConfig;
 use crate::pages::{DevicePage, OptionsPage, Page, WelcomePage};
 use crate::themes::{Theme, load_themes};
@@ -52,10 +52,11 @@ pub struct AppCtx {
 impl AppCtx {
     pub fn new(config: Arc<AntumbraConfig>, event_tx: Sender<AppEvent>) -> Self {
         let theme_map = load_themes();
-        let theme = theme_map
+        let mut theme = theme_map
             .get(config.tui.theme.as_str())
             .map(|constructor| constructor())
             .unwrap_or_default();
+        theme.ascii = config.tui.compatibility_mode;
 
         Self {
             da_path: None,
@@ -220,8 +221,10 @@ impl App {
         self.current_page.render(frame, &mut self.context);
 
         if let Some(dialog) = &mut self.context.dialog {
-            let size = size.centered_pct(50, 50);
-            dialog.render(size, frame.buffer_mut(), &self.context.theme);
+            let dialog_area = dialog.suggested_size(size);
+            let theme = self.context.theme.clone();
+            crate::components::ui::dim_backdrop(frame.buffer_mut(), &theme, 0.62);
+            dialog.render(dialog_area, frame.buffer_mut(), &theme);
         }
     }
 

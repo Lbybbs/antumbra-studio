@@ -13,14 +13,25 @@ pub const fn catppuccin_mocha() -> Theme {
         is_dark: true,
         // #1e1e2e (Base)
         background: Color::Rgb(30, 30, 46),
+        // #181825 (Mantle)
+        surface: Color::Rgb(24, 24, 37),
         // #313244 (Surface 0)
+        surface_alt: Color::Rgb(49, 50, 68),
+        // #45475a (Surface 1)
+        border: Color::Rgb(69, 71, 90),
+
         foreground: Color::Rgb(49, 50, 68),
-        // #585b70 (Surface 2)
         highlight: Color::Rgb(88, 91, 112),
+
         // #cdd6f4 (Text)
         text: Color::Rgb(205, 214, 244),
+        // #a6adc8 (Subtext 0)
+        text_dim: Color::Rgb(166, 173, 200),
         // #cba6f7 (Mauve)
         accent: Color::Rgb(203, 166, 247),
+        // #3b3054
+        accent_soft: Color::Rgb(59, 48, 84),
+
         // #f38ba8 (Red)
         error: Color::Rgb(243, 139, 168),
         // #f9e2af (Yellow)
@@ -29,7 +40,9 @@ pub const fn catppuccin_mocha() -> Theme {
         info: Color::Rgb(137, 180, 250),
         // #a6e3a1 (Green)
         success: Color::Rgb(166, 227, 161),
-        // #a6adc8 (Subtext 0)
-        muted: Color::Rgb(166, 173, 200),
+        // #6c7086 (Overlay 0)
+        muted: Color::Rgb(108, 112, 134),
+
+        ascii: false,
     }
 }

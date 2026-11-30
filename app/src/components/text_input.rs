@@ -5,9 +5,9 @@
 
 use ratatui::buffer::Buffer;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use ratatui::layout::Rect;
-use ratatui::style::Modifier;
-use ratatui::widgets::{Block, Borders, Paragraph, Widget};
+use ratatui::layout::{Alignment, Rect};
+use ratatui::style::{Modifier, Style};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph, Widget};
 use ratatui_textarea::{Input, Key, TextArea};
 
 use crate::app::AppCtx;
@@ -41,6 +41,16 @@ impl TextInput {
 
     pub const fn set_masked(&mut self, masked: bool) {
         self.masked = masked;
+    }
+
+    fn content(&self) -> String {
+        if self.textarea.lines().is_empty() {
+            String::new()
+        } else if self.masked {
+            "*".repeat(self.textarea.lines().join("\n").chars().count())
+        } else {
+            self.textarea.lines().join("\n")
+        }
     }
 }
 
@@ -77,23 +87,75 @@ impl Component for TextInput {
     }
 
     fn render(&mut self, area: Rect, buf: &mut Buffer, theme: &Theme) {
-        let border_style = theme.style_border(self.focused);
-        let content_style = theme.style_text();
-        let content = if self.textarea.lines().is_empty() {
-            String::new()
-        } else if self.masked {
-            "*".repeat(self.textarea.lines().join("\n").chars().count())
-        } else {
-            self.textarea.lines().join("\n")
-        };
+        if area.height == 0 || area.width == 0 {
+            return;
+        }
 
-        Paragraph::new(content)
-            .style(content_style.add_modifier(if self.focused {
-                Modifier::BOLD
+        if area.height == 1 {
+            crate::components::ui::clear_area(buf, area, Style::default().bg(theme.surface));
+            let value = self.content();
+            let text = if value.is_empty() {
+                if self.focused {
+                    "输入内容…".to_string()
+                } else {
+                    "按 Enter 编辑".to_string()
+                }
+            } else if self.focused {
+                format!("{value}{}", theme.glyph("▌", "_"))
             } else {
-                Modifier::empty()
-            }))
-            .block(Block::default().borders(Borders::ALL).border_style(border_style))
+                value
+            };
+
+            let color = if self.focused {
+                theme.accent
+            } else if self.content().is_empty() {
+                theme.muted
+            } else {
+                theme.text
+            };
+
+            Paragraph::new(ratatui::text::Line::from(ratatui::text::Span::styled(
+                crate::components::ui::truncate(&text, area.width),
+                Style::default().fg(color),
+            )))
+            .style(Style::default().bg(theme.surface))
+            .render(area, buf);
+            return;
+        }
+
+        let border_type = if theme.ascii { BorderType::Plain } else { BorderType::Rounded };
+        let border_color = if self.focused { theme.accent } else { theme.border };
+
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(border_type)
+            .border_style(Style::default().fg(border_color))
+            .style(Style::default().bg(theme.surface));
+
+        let inner = block.inner(area);
+        let text = self.content();
+
+        if text.is_empty() {
+            block.render(area, buf);
+            Paragraph::new(ratatui::text::Line::from(ratatui::text::Span::styled(
+                if self.focused { "输入内容…" } else { "按 Enter 编辑" },
+                Style::default().fg(theme.muted),
+            )))
+            .style(Style::default().bg(theme.surface))
+            .render(inner, buf);
+            return;
+        }
+
+        Paragraph::new(text)
+            .alignment(Alignment::Left)
+            .style(
+                Style::default().fg(theme.text).bg(theme.surface).add_modifier(if self.focused {
+                    Modifier::BOLD
+                } else {
+                    Modifier::empty()
+                }),
+            )
+            .block(block)
             .render(area, buf);
     }
 }

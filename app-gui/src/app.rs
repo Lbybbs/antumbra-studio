@@ -1,0 +1,952 @@
+/*
+    SPDX-License-Identifier: AGPL-3.0-or-later
+    SPDX-FileCopyrightText: 2026 Shomy
+*/
+
+use egui::{
+    Color32,
+    Context,
+    Event,
+    LayerId,
+    Margin,
+    Rect,
+    TextureHandle,
+    TextureOptions,
+    Ui,
+    UserData,
+    Vec2,
+    ViewportCommand,
+    vec2,
+};
+
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver};
+
+use crate::device::worker::{self, ConnectParams, DeviceCommand, DeviceEvent, DeviceStatus};
+use crate::device::{ConnStatus, ConnType, DeviceInfo, DeviceState, PartitionRow, Progress};
+use crate::pages::Page;
+use crate::theme;
+use crate::widgets;
+
+pub struct App {
+    pub page: Page,
+    pub device: DeviceState,
+    pub log: Vec<LogLine>,
+    pub backdrop: Option<TextureHandle>,
+    pub pick_rx: Option<Receiver<(PickKind, Option<PathBuf>)>>,
+    backend: Option<Backend>,
+    modal: Option<Modal>,
+    worker_file_rx: Option<Receiver<Option<PathBuf>>>,
+    snapshot: Option<SnapshotRun>,
+}
+
+struct Backend {
+    cmd_tx: std::sync::mpsc::Sender<DeviceCommand>,
+    event_rx: Receiver<DeviceEvent>,
+}
+
+pub enum Modal {
+    Partitions { items: Vec<(String, u64, bool)> },
+}
+
+/// Headless screenshot driver used while generating documentation images.
+struct SnapshotRun {
+    dir: PathBuf,
+    pages: Vec<Page>,
+    index: usize,
+    tick: u32,
+    waiting: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PickKind {
+    Da,
+    Preloader,
+    Auth,
+    Directory,
+}
+
+#[derive(Clone)]
+pub struct LogLine {
+    pub time: String,
+    pub level: LogLevel,
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LogLevel {
+    Info,
+    Success,
+    Warning,
+    Error,
+    Debug,
+}
+
+impl LogLevel {
+    pub const fn color(self) -> Color32 {
+        match self {
+            Self::Info => theme::INFO,
+            Self::Success => theme::SUCCESS,
+            Self::Warning => theme::WARNING,
+            Self::Error => theme::DANGER,
+            Self::Debug => theme::TEXT_MUTED,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Info => "信息",
+            Self::Success => "成功",
+            Self::Warning => "警告",
+            Self::Error => "错误",
+            Self::Debug => "调试",
+        }
+    }
+}
+
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let ctx = &cc.egui_ctx;
+        theme::install_fonts(ctx);
+        theme::install_style(ctx);
+
+        let mut app = Self {
+            page: Page::Dashboard,
+            device: DeviceState::default(),
+            log: Vec::new(),
+            backdrop: load_backdrop(ctx),
+            pick_rx: None,
+            backend: None,
+            modal: None,
+            worker_file_rx: None,
+            snapshot: init_snapshot(),
+        };
+
+        if app.snapshot.is_some() {
+            app.seed_demo();
+        }
+
+        app.push_log(LogLevel::Info, "Antumbra Studio 已启动");
+        app.push_log(LogLevel::Debug, "等待设备进入 BROM / Preloader 模式");
+
+        app
+    }
+
+    /// Opens the native file dialog on a helper thread so the interface keeps
+    /// rendering while the user browses.
+    pub fn pick_file(&mut self, kind: PickKind) {
+        if self.pick_rx.is_some() {
+            return;
+        }
+
+        let (tx, rx) = mpsc::channel();
+        self.pick_rx = Some(rx);
+
+        std::thread::spawn(move || {
+            let dialog = rfd::FileDialog::new();
+
+            let dialog = match kind {
+                PickKind::Da => dialog.add_filter("Download Agent", &["bin"]),
+                PickKind::Preloader => dialog.add_filter("Preloader", &["bin"]),
+                PickKind::Auth => dialog.add_filter("Auth", &["auth", "bin"]),
+                PickKind::Directory => dialog,
+            };
+
+            let picked = if kind == PickKind::Directory {
+                dialog.pick_folder()
+            } else {
+                dialog.pick_file()
+            };
+
+            let _ = tx.send((kind, picked));
+        });
+    }
+
+    fn poll_picks(&mut self) {
+        let Some(rx) = &self.pick_rx else { return };
+
+        match rx.try_recv() {
+            Ok((kind, picked)) => {
+                self.pick_rx = None;
+                let Some(path) = picked else {
+                    self.push_log(LogLevel::Debug, "已取消文件选择");
+                    return;
+                };
+
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+
+                match kind {
+                    PickKind::Da => {
+                        self.device.da_path = Some(path);
+                        self.push_log(LogLevel::Success, format!("已选择 DA：{name}"));
+                    }
+                    PickKind::Preloader => {
+                        self.device.preloader_path = Some(path);
+                        self.push_log(LogLevel::Success, format!("已选择 Preloader：{name}"));
+                    }
+                    PickKind::Auth => {
+                        self.device.auth_path = Some(path);
+                        self.push_log(LogLevel::Success, format!("已选择 Auth：{name}"));
+                    }
+                    PickKind::Directory => {
+                        self.push_log(LogLevel::Info, format!("已选择目录：{name}"));
+                    }
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.pick_rx = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    pub fn push_log(&mut self, level: LogLevel, text: impl Into<String>) {
+        let time = chrono::Local::now().format("%H:%M:%S").to_string();
+        self.log.push(LogLine { time, level, text: text.into() });
+        if self.log.len() > 500 {
+            self.log.remove(0);
+        }
+    }
+
+    /* ------------------------------------------------------------- */
+    /* Device session                                                */
+    /* ------------------------------------------------------------- */
+
+    pub fn start_session(&mut self) {
+        if self.backend.is_some() {
+            self.push_log(LogLevel::Debug, "已存在进行中的会话");
+            return;
+        }
+
+        let Some(da_path) = self.device.da_path.clone() else {
+            self.push_log(LogLevel::Warning, "尚未选择 DA 文件，无法进入 DA 模式");
+            return;
+        };
+
+        let da_data = match std::fs::read(&da_path) {
+            Ok(data) => data,
+            Err(err) => {
+                self.push_log(LogLevel::Error, format!("无法读取 DA 文件：{err}"));
+                return;
+            }
+        };
+
+        let preloader_data = self
+            .device
+            .preloader_path
+            .as_ref()
+            .and_then(|path| std::fs::read(path).ok());
+
+        let auth_data =
+            self.device.auth_path.as_ref().and_then(|path| std::fs::read(path).ok());
+
+        let params = ConnectParams {
+            vid: None,
+            pid: None,
+            da_data: Some(da_data),
+            preloader_data,
+            auth_data,
+        };
+
+        let (cmd_tx, event_rx) = worker::spawn(params);
+        self.backend = Some(Backend { cmd_tx, event_rx });
+        self.device.status = ConnStatus::Connecting;
+        self.push_log(LogLevel::Info, "正在等待设备接入…");
+    }
+
+    pub fn stop_session(&mut self) {
+        if let Some(backend) = self.backend.take() {
+            let _ = backend.cmd_tx.send(DeviceCommand::Shutdown);
+        }
+        self.device = DeviceState {
+            da_path: self.device.da_path.clone(),
+            preloader_path: self.device.preloader_path.clone(),
+            auth_path: self.device.auth_path.clone(),
+            ..DeviceState::default()
+        };
+        self.modal = None;
+        self.push_log(LogLevel::Info, "会话已结束");
+    }
+
+    /// Fills the interface with plausible data while generating screenshots.
+    fn seed_demo(&mut self) {
+        self.device.status = ConnStatus::Connected(ConnType::Da);
+        self.device.info = Some(DeviceInfo {
+            hw_code: 0x766,
+            chip: "MT6765 (Helio P35)".to_string(),
+            soc_id: "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a".to_string(),
+            meid: "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c".to_string(),
+            secure_boot: true,
+            serial_link_auth: true,
+            download_auth: false,
+            storage_bytes: 128 * 1024 * 1024 * 1024,
+        });
+
+        let partitions = [
+            ("preloader", 4_194_304u64, 0x0u64),
+            ("boot", 33_554_432, 0x1_000_000),
+            ("recovery", 67_108_864, 0x3_000_000),
+            ("vbmeta", 8_388_608, 0x7_000_000),
+            ("system", 2_147_483_648, 0x9_000_000),
+            ("vendor", 536_870_912, 0x89_000_000),
+            ("userdata", 51_539_607_552, 0xA9_000_000),
+            ("cache", 268_435_456, 0x100_000_000),
+        ];
+
+        self.device.partitions = partitions
+            .iter()
+            .map(|(name, size, address)| PartitionRow {
+                name: (*name).to_string(),
+                size: *size,
+                address: *address,
+            })
+            .collect();
+
+        self.device.progress = Some(Progress {
+            label: "正在写入「system」…".to_string(),
+            done: 118_000_000,
+            total: 268_435_456,
+        });
+        self.device.busy = true;
+
+        self.device.da_path = Some(PathBuf::from("/Users/demo/MTK_AllInOne_DA.bin"));
+        self.device.preloader_path =
+            Some(PathBuf::from("/Users/demo/preloader_k62v1_64_bsp.bin"));
+        self.device.auth_path = Some(PathBuf::from("/Users/demo/auth_sv5.auth"));
+
+        self.push_log(LogLevel::Success, "设备已连接：MT6765 (Helio P35)");
+        self.push_log(LogLevel::Info, "正在解析 scatter 文件…");
+    }
+
+    /// Queues one of the flashing actions running in the device thread.
+    pub fn run_action(&mut self, index: usize) {
+        if self.backend.is_none() {
+            self.push_log(LogLevel::Warning, "请先连接设备");
+            return;
+        }
+
+        if self.device.busy {
+            self.push_log(LogLevel::Debug, "上一个操作尚未结束");
+            return;
+        }
+
+        if let Some(backend) = &self.backend {
+            let _ = backend.cmd_tx.send(DeviceCommand::RunAction(index));
+            self.device.busy = true;
+        }
+    }
+
+    pub fn require_connection(&mut self) -> bool {
+        if self.backend.is_none() {
+            self.push_log(LogLevel::Warning, "设备尚未连接");
+            return false;
+        }
+        true
+    }
+
+    fn poll_worker(&mut self) {
+        let Some(backend) = &self.backend else { return };
+
+        let mut events = Vec::new();
+        while let Ok(event) = backend.event_rx.try_recv() {
+            events.push(event);
+        }
+
+        if matches!(backend.event_rx.try_recv(), Err(mpsc::TryRecvError::Disconnected)) {
+            self.backend = None;
+            self.device.status = ConnStatus::Disconnected;
+        }
+
+        for event in events {
+            self.handle_device_event(event);
+        }
+    }
+
+    fn handle_device_event(&mut self, event: DeviceEvent) {
+        match event {
+            DeviceEvent::StatusChanged(status) => {
+                self.device.status = match status {
+                    DeviceStatus::Disconnected => {
+                        self.device.progress = None;
+                        self.device.busy = false;
+                        ConnStatus::Disconnected
+                    }
+                    DeviceStatus::Connecting => ConnStatus::Connecting,
+                    DeviceStatus::Connected(kind) => ConnStatus::Connected(match kind {
+                        penumbra::port::ConnectionType::Brom => ConnType::Brom,
+                        penumbra::port::ConnectionType::Preloader => ConnType::Preloader,
+                        penumbra::port::ConnectionType::Da => ConnType::Da,
+                    }),
+                };
+            }
+
+            DeviceEvent::Connected { devinfo, partitions, storage_bytes } => {
+                let chip = devinfo
+                    .chip
+                    .map_or_else(|| "未知芯片".to_string(), |c| c.marketing_name().unwrap_or("未知").to_string());
+
+                self.device.info = Some(DeviceInfo {
+                    hw_code: devinfo.hw_code,
+                    chip: chip.clone(),
+                    soc_id: hex::encode(devinfo.soc_id),
+                    meid: hex::encode(devinfo.meid),
+                    secure_boot: devinfo.target_config & 0x1 != 0,
+                    serial_link_auth: devinfo.target_config & 0x2 != 0,
+                    download_auth: devinfo.target_config & 0x4 != 0,
+                    storage_bytes,
+                });
+
+                self.device.partitions = partitions
+                    .iter()
+                    .map(|p| PartitionRow { name: p.name.clone(), size: p.size, address: p.address })
+                    .collect();
+
+                self.push_log(
+                    LogLevel::Success,
+                    format!("设备已连接：{}（{} 个分区）", chip, partitions.len()),
+                );
+            }
+
+            DeviceEvent::PartitionsChanged(partitions) => {
+                self.device.partitions = partitions
+                    .iter()
+                    .map(|p| PartitionRow { name: p.name.clone(), size: p.size, address: p.address })
+                    .collect();
+            }
+
+            DeviceEvent::NeedPartitions => {
+                self.device.busy = false;
+                self.modal = Some(Modal::Partitions {
+                    items: self
+                        .device
+                        .partitions
+                        .iter()
+                        .map(|p| (p.name.clone(), p.size, false))
+                        .collect(),
+                });
+            }
+
+            DeviceEvent::NeedFile { title, directories_only, extensions } => {
+                self.open_worker_file(title, directories_only, extensions);
+            }
+
+            DeviceEvent::ProgressStart { total_bytes, message } => {
+                self.device.busy = true;
+                self.device.progress =
+                    Some(Progress { label: message, done: 0, total: total_bytes });
+            }
+
+            DeviceEvent::ProgressUpdate { written, total, message } => {
+                if let Some(progress) = &mut self.device.progress {
+                    progress.done = written;
+                    if let Some(total) = total {
+                        progress.total = total;
+                    }
+                    if let Some(message) = message {
+                        progress.label = message;
+                    }
+                }
+            }
+
+            DeviceEvent::ProgressFinish { message } => {
+                self.device.progress = None;
+                self.device.busy = false;
+                self.push_log(LogLevel::Success, message);
+            }
+
+            DeviceEvent::HeaderStatus(message) => {
+                self.device.last_message = Some(message);
+            }
+
+            DeviceEvent::ActivityChanged(activity) => {
+                self.device.activity = format!("{activity:?}");
+            }
+
+            DeviceEvent::ActionFinished => {
+                self.device.busy = false;
+            }
+
+            DeviceEvent::Error(message) => {
+                self.device.progress = None;
+                self.device.busy = false;
+                self.push_log(LogLevel::Error, message);
+            }
+
+            DeviceEvent::Fatal(message) => {
+                self.device.progress = None;
+                self.device.busy = false;
+                self.device.status = ConnStatus::Disconnected;
+                self.push_log(LogLevel::Error, message);
+                self.backend = None;
+            }
+        }
+    }
+
+    fn open_worker_file(
+        &mut self,
+        title: String,
+        directories_only: bool,
+        extensions: Option<Vec<&'static str>>,
+    ) {
+        if self.worker_file_rx.is_some() {
+            return;
+        }
+
+        let (tx, rx) = mpsc::channel();
+        self.worker_file_rx = Some(rx);
+
+        std::thread::spawn(move || {
+            let mut dialog = rfd::FileDialog::new().set_title(&title);
+
+            if let Some(extensions) = &extensions {
+                let owned: Vec<String> = extensions.iter().map(|e| (*e).to_string()).collect();
+                let refs: Vec<&str> = owned.iter().map(String::as_str).collect();
+                dialog = dialog.add_filter("支持的文件", &refs);
+            }
+
+            let picked =
+                if directories_only { dialog.pick_folder() } else { dialog.pick_file() };
+
+            let _ = tx.send(picked);
+        });
+    }
+
+    fn poll_worker_file(&mut self) {
+        let Some(rx) = &self.worker_file_rx else { return };
+
+        match rx.try_recv() {
+            Ok(picked) => {
+                self.worker_file_rx = None;
+                let command = picked.map_or(DeviceCommand::Cancel, DeviceCommand::FileChosen);
+                if let Some(backend) = &self.backend {
+                    let _ = backend.cmd_tx.send(command);
+                }
+            }
+            Err(mpsc::TryRecvError::Disconnected) => {
+                self.worker_file_rx = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn paint_backdrop(&mut self, ctx: &Context) {
+        let rect = ctx.screen_rect();
+        let painter = ctx.layer_painter(LayerId::background());
+
+        // Solid fallback so the window never flashes white.
+        painter.rect_filled(rect, 0, Color32::from_rgb(9, 9, 15));
+
+        if let Some(texture) = &self.backdrop {
+            let size = texture.size_vec2();
+            let uv = cover_uv(rect.size(), size);
+            painter.image(texture.id(), rect, uv, Color32::WHITE);
+        }
+
+        // Subtle vertical shade so text at the top stays readable.
+        painter.rect_filled(
+            rect,
+            0,
+            Color32::from_rgba_unmultiplied(6, 6, 10, 40),
+        );
+    }
+
+    fn sidebar(&mut self, ui: &mut Ui) {
+        ui.add_space(6.0);
+        brand(ui);
+        ui.add_space(18.0);
+
+        widgets::section_title(ui, "工作区");
+        ui.add_space(4.0);
+
+        for (page, label, icon) in Page::NAV {
+            let selected = self.page == page;
+            if widgets::nav_row(ui, icon, label, selected).clicked() {
+                self.page = page;
+            }
+            ui.add_space(2.0);
+        }
+
+        ui.add_space(10.0);
+        widgets::divider(ui);
+
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(6.0);
+            ui.label(
+                egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
+                    .size(11.0)
+                    .color(theme::TEXT_MUTED),
+            );
+            ui.add_space(6.0);
+            device_mini_card(ui, &self.device);
+        });
+    }
+}
+
+fn brand(ui: &mut Ui) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(vec2(34.0, 34.0), egui::Sense::hover());
+        let painter = ui.painter();
+        painter.circle_filled(rect.center(), 17.0, theme::accent_soft(40));
+        painter.circle_stroke(
+            rect.center(),
+            17.0,
+            egui::Stroke::new(1.0_f32, theme::accent_soft(120)),
+        );
+        // Crescent mark.
+        let c = rect.center();
+        painter.circle_filled(c, 8.5, theme::ACCENT_HI);
+        painter.circle_filled(c + vec2(4.0, -3.0), 7.0, Color32::from_rgb(12, 12, 20));
+
+        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            ui.label(
+                egui::RichText::new("ANTUMBRA")
+                    .size(15.0)
+                    .strong()
+                    .color(theme::TEXT),
+            );
+            ui.label(
+                egui::RichText::new("STUDIO")
+                    .size(10.5)
+                    .color(theme::TEXT_MUTED),
+            );
+        });
+    });
+}
+
+fn device_mini_card(ui: &mut Ui, device: &DeviceState) {
+    let width = ui.available_width();
+    let height = 62.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
+    let painter = ui.painter();
+
+    painter.rect(
+        rect,
+        egui::CornerRadius::same(12),
+        Color32::from_rgba_unmultiplied(16, 16, 26, 210),
+        theme::border(),
+        egui::StrokeKind::Inside,
+    );
+
+    let dot_center = egui::pos2(rect.left() + 16.0, rect.top() + 22.0);
+    painter.circle_filled(dot_center, 3.5, device.status.color());
+
+    painter.text(
+        egui::pos2(rect.left() + 28.0, rect.top() + 22.0),
+        egui::Align2::LEFT_CENTER,
+        device.status.label(),
+        egui::FontId::proportional(12.5),
+        theme::TEXT,
+    );
+
+    painter.text(
+        egui::pos2(rect.left() + 16.0, rect.top() + 42.0),
+        egui::Align2::LEFT_CENTER,
+        device.short_hint(),
+        egui::FontId::proportional(11.0),
+        theme::TEXT_MUTED,
+    );
+}
+
+fn cover_uv(screen: Vec2, texture: Vec2) -> Rect {
+    let screen_aspect = screen.x / screen.y.max(1.0);
+    let texture_aspect = texture.x / texture.y.max(1.0);
+
+    if screen_aspect > texture_aspect {
+        let frac = texture_aspect / screen_aspect;
+        let inset = (1.0 - frac) / 2.0;
+        Rect::from_min_max(egui::pos2(0.0, inset), egui::pos2(1.0, 1.0 - inset))
+    } else {
+        let frac = screen_aspect / texture_aspect;
+        let inset = (1.0 - frac) / 2.0;
+        Rect::from_min_max(egui::pos2(inset, 0.0), egui::pos2(1.0 - inset, 1.0))
+    }
+}
+
+fn load_backdrop(ctx: &Context) -> Option<TextureHandle> {
+    let bytes = include_bytes!("../assets/backdrop.jpg");
+    let image = image::load_from_memory(bytes).ok()?.to_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    let pixels = image.into_raw();
+
+    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, &pixels);
+    Some(ctx.load_texture("backdrop", color_image, TextureOptions::LINEAR))
+}
+
+fn init_snapshot() -> Option<SnapshotRun> {
+    let dir = std::env::var_os("ANTUMBRA_GUI_SNAPSHOT")?;
+    let pages = std::env::var("ANTUMBRA_GUI_PAGES").map_or_else(
+        |_| vec![Page::Dashboard, Page::Settings, Page::Logs],
+        |value| {
+            value
+                .split(',')
+                .filter_map(Page::from_key)
+                .collect::<Vec<_>>()
+        },
+    );
+
+    Some(SnapshotRun {
+        dir: PathBuf::from(dir),
+        pages,
+        index: 0,
+        tick: 0,
+        waiting: false,
+    })
+}
+
+impl App {
+    fn drive_snapshot(&mut self, ctx: &Context) {
+        let Some(snap) = self.snapshot.as_mut() else { return };
+
+        if snap.waiting {
+            let image = ctx.input(|input| {
+                input.events.iter().find_map(|event| match event {
+                    Event::Screenshot { image, .. } => Some(image.clone()),
+                    _ => None,
+                })
+            });
+
+            if let Some(image) = image {
+                let page = snap.pages[snap.index];
+                let path = snap.dir.join(format!("gui-{}.png", page.key()));
+
+                let _ = std::fs::create_dir_all(&snap.dir);
+                let buffer: image::RgbaImage = image::ImageBuffer::from_raw(
+                    image.size[0] as u32,
+                    image.size[1] as u32,
+                    image.pixels.iter().flat_map(|p| p.to_array()).collect::<Vec<u8>>(),
+                )
+                .expect("screenshot buffer");
+                let _ = buffer.save(&path);
+
+                eprintln!("snapshot: {}", path.display());
+
+                snap.index += 1;
+                snap.waiting = false;
+
+                if snap.index >= snap.pages.len() {
+                    std::process::exit(0);
+                }
+            }
+
+            return;
+        }
+
+        snap.tick += 1;
+        if snap.tick < 4 {
+            ctx.request_repaint();
+            return;
+        }
+
+        self.page = snap.pages[snap.index];
+        ctx.request_repaint();
+        ctx.send_viewport_cmd(ViewportCommand::Screenshot(UserData::default()));
+        snap.waiting = true;
+    }
+}
+
+impl App {
+    fn modal_ui(&mut self, ctx: &Context) {
+        let Some(Modal::Partitions { items }) = &mut self.modal else { return };
+
+        let screen = ctx.screen_rect();
+
+        egui::Area::new(egui::Id::new("modal-dim"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.left_top())
+            .show(ctx, |ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
+                ui.painter().rect_filled(rect, 0, Color32::from_black_alpha(150));
+            });
+
+        let mut confirm: Option<Vec<String>> = None;
+        let mut cancel = false;
+
+        egui::Area::new(egui::Id::new("modal-body"))
+            .order(egui::Order::Foreground)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(22, 22, 34, 248))
+                    .stroke(theme::border())
+                    .corner_radius(egui::CornerRadius::same(18))
+                    .inner_margin(Margin::same(22))
+                    .shadow(egui::epaint::Shadow {
+                        offset: [0, 18],
+                        blur: 48,
+                        spread: 0,
+                        color: Color32::from_black_alpha(120),
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(440.0);
+
+                        ui.label(
+                            egui::RichText::new("选择分区")
+                                .size(17.0)
+                                .strong()
+                                .color(theme::TEXT),
+                        );
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new("勾选需要操作的分区，可使用搜索过滤。")
+                                .size(12.0)
+                                .color(theme::TEXT_MUTED),
+                        );
+                        ui.add_space(12.0);
+
+                        let mut query = String::new();
+                        ui.add(
+                            egui::TextEdit::singleline(&mut query)
+                                .hint_text("搜索分区…")
+                                .desired_width(f32::INFINITY),
+                        );
+                        ui.add_space(8.0);
+
+                        let query_lower = query.to_lowercase();
+                        let visible: Vec<usize> = items
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, (name, _, _))| {
+                                query_lower.is_empty()
+                                    || name.to_lowercase().contains(&query_lower)
+                            })
+                            .map(|(i, _)| i)
+                            .collect();
+
+                        egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                            for index in visible {
+                                let (name, size, selected) = &mut items[index];
+                                let label = format!(
+                                    "{}    {}",
+                                    name,
+                                    human_bytes::human_bytes(*size as f64)
+                                );
+                                let response =
+                                    ui.selectable_label(*selected, egui::RichText::new(label).size(13.0));
+                                if response.clicked() {
+                                    *selected = !*selected;
+                                }
+                            }
+                        });
+
+                        ui.add_space(12.0);
+                        widgets::divider(ui);
+                        ui.add_space(10.0);
+
+                        let picked: Vec<String> = items
+                            .iter()
+                            .filter(|(_, _, selected)| *selected)
+                            .map(|(name, _, _)| name.clone())
+                            .collect();
+
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(format!("已选择 {} 个", picked.len()))
+                                    .size(12.0)
+                                    .color(theme::TEXT_DIM),
+                            );
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let enabled = !picked.is_empty();
+                                    if ui
+                                        .add_enabled(
+                                            enabled,
+                                            egui::Button::new(
+                                                egui::RichText::new("确认").size(13.0),
+                                            )
+                                            .fill(theme::ACCENT)
+                                            .corner_radius(egui::CornerRadius::same(9)),
+                                        )
+                                        .clicked()
+                                    {
+                                        confirm = Some(picked.clone());
+                                    }
+
+                                    if ui
+                                        .add(
+                                            egui::Button::new(
+                                                egui::RichText::new("取消").size(13.0),
+                                            )
+                                            .corner_radius(egui::CornerRadius::same(9)),
+                                        )
+                                        .clicked()
+                                    {
+                                        cancel = true;
+                                    }
+                                },
+                            );
+                        });
+                    });
+            });
+
+        if let Some(names) = confirm {
+            if let Some(backend) = &self.backend {
+                let _ = backend.cmd_tx.send(DeviceCommand::PartitionsChosen(names));
+            }
+            self.modal = None;
+        } else if cancel {
+            if let Some(backend) = &self.backend {
+                let _ = backend.cmd_tx.send(DeviceCommand::Cancel);
+            }
+            self.modal = None;
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.poll_picks();
+        self.poll_worker();
+        self.poll_worker_file();
+
+        if self.snapshot.is_some() {
+            self.drive_snapshot(ctx);
+        }
+
+        self.paint_backdrop(ctx);
+        ctx.request_repaint_after(std::time::Duration::from_millis(120));
+
+        egui::SidePanel::left("nav")
+            .exact_width(248.0)
+            .resizable(false)
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(9, 9, 15, 150))
+                    .inner_margin(Margin::symmetric(14, 16)),
+            )
+            .show(ctx, |ui| {
+                self.sidebar(ui);
+            });
+
+        self.modal_ui(ctx);
+
+        egui::CentralPanel::default()
+            .frame(
+                egui::Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin { left: 26, right: 38, top: 22, bottom: 22 }),
+            )
+            .show(ctx, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        match self.page {
+                            Page::Dashboard => self.dashboard_page(ui),
+                            Page::Flash => self.flash_page(ui),
+                            Page::Partitions => self.partitions_page(ui),
+                            Page::Backup => self.backup_page(ui),
+                            Page::Bootloader => self.bootloader_page(ui),
+                            Page::Logs => self.logs_page(ui),
+                            Page::Settings => self.settings_page(ui),
+                        }
+                    });
+            });
+    }
+}

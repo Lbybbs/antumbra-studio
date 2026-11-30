@@ -10,7 +10,11 @@ mod app;
 #[cfg(feature = "tui")]
 mod components;
 #[cfg(feature = "tui")]
+mod i18n;
+#[cfg(feature = "tui")]
 mod pages;
+#[cfg(feature = "tui")]
+mod preview;
 #[cfg(feature = "tui")]
 mod themes;
 
@@ -29,6 +33,15 @@ use crate::auth::init_auth;
 use crate::config::AntumbraConfig;
 
 fn main() -> Result<()> {
+    // Headless UI snapshots, used to generate documentation screenshots.
+    if let Ok(dir) = std::env::var("ANTUMBRA_SNAPSHOT") {
+        #[cfg(feature = "tui")]
+        return crate::preview::run(&dir);
+
+        #[cfg(not(feature = "tui"))]
+        return Ok(());
+    }
+
     let args = CliArgs::parse();
 
     #[cfg(all(windows, feature = "tui"))]
