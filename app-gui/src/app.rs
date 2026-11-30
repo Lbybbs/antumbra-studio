@@ -22,6 +22,7 @@ use egui::{
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
+use crate::config::GuiConfig;
 use crate::device::worker::{self, ConnectParams, DeviceCommand, DeviceEvent, DeviceStatus};
 use crate::device::{ConnStatus, ConnType, DeviceInfo, DeviceState, PartitionRow, Progress};
 use crate::pages::Page;
@@ -110,9 +111,16 @@ impl App {
         theme::install_fonts(ctx);
         theme::install_style(ctx);
 
+        let saved = GuiConfig::load();
+
         let mut app = Self {
             page: Page::Dashboard,
-            device: DeviceState::default(),
+            device: DeviceState {
+                da_path: saved.da.clone(),
+                preloader_path: saved.preloader.clone(),
+                auth_path: saved.auth.clone(),
+                ..DeviceState::default()
+            },
             log: Vec::new(),
             backdrop: load_backdrop(ctx),
             pick_rx: None,
@@ -196,12 +204,24 @@ impl App {
                         self.push_log(LogLevel::Info, format!("已选择目录：{name}"));
                     }
                 }
+
+                self.persist_config();
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.pick_rx = None;
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
+    }
+
+    /// Writes the current file selection to disk.
+    pub fn persist_config(&self) {
+        GuiConfig {
+            da: self.device.da_path.clone(),
+            preloader: self.device.preloader_path.clone(),
+            auth: self.device.auth_path.clone(),
+        }
+        .save();
     }
 
     pub fn push_log(&mut self, level: LogLevel, text: impl Into<String>) {
@@ -901,6 +921,13 @@ impl App {
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.persist_config();
+        if let Some(backend) = self.backend.take() {
+            let _ = backend.cmd_tx.send(DeviceCommand::Shutdown);
+        }
+    }
+
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll_picks();
         self.poll_worker();

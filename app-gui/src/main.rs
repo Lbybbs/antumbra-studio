@@ -4,6 +4,7 @@
 */
 
 mod app;
+mod config;
 mod device;
 mod icons;
 mod pages;
