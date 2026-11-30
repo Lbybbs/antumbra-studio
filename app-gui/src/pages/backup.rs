@@ -56,9 +56,15 @@ impl App {
                     ui.add_space(12.0);
                     if widgets::button(ui, "选择输出目录并备份", Some(Icon::Folder), ButtonKind::Ghost)
                         .clicked()
-                        && self.require_connection()
                     {
-                        self.run_action(3);
+                        if self.external_mode() {
+                            self.pick_for(
+                                crate::app::PickKind::Directory,
+                                Some(crate::app::PendingAction::ReadAll),
+                            );
+                        } else if self.require_connection() {
+                            self.run_action(3);
+                        }
                     }
                 });
 

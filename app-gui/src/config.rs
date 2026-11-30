@@ -17,6 +17,9 @@ pub struct GuiConfig {
     pub preloader: Option<PathBuf>,
     #[serde(default)]
     pub auth: Option<PathBuf>,
+    /// Optional path to an external `antumbra` binary used as a backend.
+    #[serde(default)]
+    pub exe: Option<PathBuf>,
 }
 
 impl GuiConfig {

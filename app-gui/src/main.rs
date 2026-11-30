@@ -6,6 +6,7 @@
 mod app;
 mod config;
 mod device;
+mod external;
 mod icons;
 mod pages;
 mod theme;

@@ -104,14 +104,19 @@ impl App {
 
             ui.add_space(14.0);
 
-            let session_active = self.device.status != ConnStatus::Disconnected;
+            let session_active =
+                self.device.status != ConnStatus::Disconnected || self.external_busy();
 
             ui.horizontal(|ui| {
                 if session_active {
                     if widgets::button(ui, "断开连接", Some(Icon::Close), ButtonKind::Ghost)
                         .clicked()
                     {
-                        self.stop_session();
+                        if self.external_busy() {
+                            self.kill_external();
+                        } else {
+                            self.stop_session();
+                        }
                     }
                 } else {
                     if widgets::button(ui, "选择 DA 文件", Some(Icon::Folder), ButtonKind::Primary)
@@ -123,7 +128,7 @@ impl App {
                     if widgets::button(ui, "进入 DA 模式", Some(Icon::Play), ButtonKind::Ghost)
                         .clicked()
                     {
-                        self.start_session();
+                        self.external_connect();
                     }
                 }
             });

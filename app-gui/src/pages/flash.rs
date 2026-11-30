@@ -42,8 +42,15 @@ impl App {
                         )
                         .clicked()
                         {
-                            self.require_connection();
-                            self.run_action(5);
+                            if self.external_mode() {
+                                self.pick_for(
+                                    crate::app::PickKind::File,
+                                    Some(crate::app::PendingAction::Scatter),
+                                );
+                            } else {
+                                self.require_connection();
+                                self.run_action(5);
+                            }
                         }
                         ui.add_space(4.0);
                         ui.label(
@@ -69,8 +76,15 @@ impl App {
                     if widgets::button(ui, "选择备份目录", Some(Icon::Folder), ButtonKind::Ghost)
                         .clicked()
                     {
-                        self.require_connection();
-                        self.run_action(4);
+                        if self.external_mode() {
+                            self.pick_for(
+                                crate::app::PickKind::Directory,
+                                Some(crate::app::PendingAction::WriteAll),
+                            );
+                        } else {
+                            self.require_connection();
+                            self.run_action(4);
+                        }
                     }
                 });
             });

@@ -32,6 +32,8 @@ impl App {
 
             ui.vertical(|ui| {
                 ui.set_width(right_w);
+                self.external_card(ui);
+                ui.add_space(gap);
                 self.appearance_card(ui);
                 ui.add_space(gap);
                 self.config_card(ui);
@@ -106,6 +108,51 @@ impl App {
         ui.add_space(8.0);
         widgets::divider(ui);
         ui.add_space(8.0);
+    }
+
+    fn external_card(&mut self, ui: &mut Ui) {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            widgets::section_title(ui, "外部后端");
+            ui.add_space(8.0);
+
+            ui.label(
+                RichText::new(
+                    "指定后，刷机动作会交给 Antumbra 可执行文件执行，界面只负责参数与输出。",
+                )
+                .size(11.5)
+                .color(theme::TEXT_MUTED),
+            );
+            ui.add_space(8.0);
+
+            let exe = self.exe_path.clone();
+            ui.label(
+                RichText::new(
+                    exe.as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "未设置".to_string()),
+                )
+                .monospace()
+                .size(11.0)
+                .color(if exe.is_some() { theme::SUCCESS } else { theme::TEXT_MUTED }),
+            );
+
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if widgets::button(ui, "选择可执行文件", Some(Icon::Folder), ButtonKind::Ghost)
+                    .clicked()
+                {
+                    self.pick_file(crate::app::PickKind::Exe);
+                }
+                if exe.is_some()
+                    && widgets::button(ui, "清除", Some(Icon::Close), ButtonKind::Subtle).clicked()
+                {
+                    self.exe_path = None;
+                    self.persist_config();
+                    self.push_log(crate::app::LogLevel::Info, "已清除外部后端");
+                }
+            });
+        });
     }
 
     fn appearance_card(&mut self, ui: &mut Ui) {

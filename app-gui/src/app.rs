@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 
 use crate::config::GuiConfig;
+use crate::external::{ExternalRun, Stream, clean, parse_percent};
 use crate::device::worker::{self, ConnectParams, DeviceCommand, DeviceEvent, DeviceStatus};
 use crate::device::{ConnStatus, ConnType, DeviceInfo, DeviceState, PartitionRow, Progress};
 use crate::pages::Page;
@@ -35,6 +36,10 @@ pub struct App {
     pub log: Vec<LogLine>,
     pub backdrop: Option<TextureHandle>,
     pub pick_rx: Option<Receiver<(PickKind, Option<PathBuf>)>>,
+    pub pending_action: Option<PendingAction>,
+    pub exe_path: Option<PathBuf>,
+    pub external: Option<ExternalRun>,
+    pub external_progress: Option<f32>,
     backend: Option<Backend>,
     modal: Option<Modal>,
     worker_file_rx: Option<Receiver<Option<PathBuf>>>,
@@ -60,11 +65,20 @@ struct SnapshotRun {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PendingAction {
+    Scatter,
+    ReadAll,
+    WriteAll,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PickKind {
     Da,
     Preloader,
     Auth,
     Directory,
+    File,
+    Exe,
 }
 
 #[derive(Clone)]
@@ -112,6 +126,7 @@ impl App {
         theme::install_style(ctx);
 
         let saved = GuiConfig::load();
+        let saved_exe = saved.exe.clone();
 
         let mut app = Self {
             page: Page::Dashboard,
@@ -124,6 +139,10 @@ impl App {
             log: Vec::new(),
             backdrop: load_backdrop(ctx),
             pick_rx: None,
+            pending_action: None,
+            exe_path: saved_exe,
+            external: None,
+            external_progress: None,
             backend: None,
             modal: None,
             worker_file_rx: None,
@@ -142,6 +161,11 @@ impl App {
 
     /// Opens the native file dialog on a helper thread so the interface keeps
     /// rendering while the user browses.
+    pub fn pick_for(&mut self, kind: PickKind, action: Option<PendingAction>) {
+        self.pending_action = action;
+        self.pick_file(kind);
+    }
+
     pub fn pick_file(&mut self, kind: PickKind) {
         if self.pick_rx.is_some() {
             return;
@@ -157,7 +181,8 @@ impl App {
                 PickKind::Da => dialog.add_filter("Download Agent", &["bin"]),
                 PickKind::Preloader => dialog.add_filter("Preloader", &["bin"]),
                 PickKind::Auth => dialog.add_filter("Auth", &["auth", "bin"]),
-                PickKind::Directory => dialog,
+                PickKind::Exe => dialog.add_filter("antumbra", &["exe", ""]),
+                PickKind::Directory | PickKind::File => dialog,
             };
 
             let picked = if kind == PickKind::Directory {
@@ -181,6 +206,7 @@ impl App {
                     return;
                 };
 
+                let action_path = path.clone();
                 let name = path
                     .file_name()
                     .unwrap_or_default()
@@ -203,9 +229,20 @@ impl App {
                     PickKind::Directory => {
                         self.push_log(LogLevel::Info, format!("已选择目录：{name}"));
                     }
+                    PickKind::File => {
+                        self.push_log(LogLevel::Info, format!("已选择文件：{name}"));
+                    }
+                    PickKind::Exe => {
+                        self.exe_path = Some(path);
+                        self.push_log(LogLevel::Success, format!("外部后端：{name}"));
+                    }
                 }
 
                 self.persist_config();
+
+                if let Some(action) = self.pending_action.take() {
+                    self.run_pending(action, action_path);
+                }
             }
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.pick_rx = None;
@@ -220,6 +257,7 @@ impl App {
             da: self.device.da_path.clone(),
             preloader: self.device.preloader_path.clone(),
             auth: self.device.auth_path.clone(),
+            exe: self.exe_path.clone(),
         }
         .save();
     }
@@ -279,6 +317,9 @@ impl App {
     }
 
     pub fn stop_session(&mut self) {
+        if self.external.is_some() {
+            self.kill_external();
+        }
         if let Some(backend) = self.backend.take() {
             let _ = backend.cmd_tx.send(DeviceCommand::Shutdown);
         }
@@ -551,6 +592,148 @@ impl App {
             }
             Err(mpsc::TryRecvError::Empty) => {}
         }
+    }
+
+    /* ------------------------------------------------------------- */
+    /* External backend                                              */
+    /* ------------------------------------------------------------- */
+
+    pub fn external_mode(&self) -> bool {
+        self.exe_path.is_some()
+    }
+
+    pub fn external_busy(&self) -> bool {
+        self.external.is_some()
+    }
+
+    fn base_args(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(da) = &self.device.da_path {
+            args.push("-d".into());
+            args.push(da.display().to_string());
+        }
+        if let Some(pl) = &self.device.preloader_path {
+            args.push("-p".into());
+            args.push(pl.display().to_string());
+        }
+        if let Some(auth) = &self.device.auth_path {
+            args.push("-a".into());
+            args.push(auth.display().to_string());
+        }
+        args
+    }
+
+    pub fn run_external(&mut self, command: &[String]) {
+        if self.external.is_some() {
+            self.push_log(LogLevel::Warning, "外部后端仍在运行，请等待完成");
+            return;
+        }
+
+        let Some(exe) = self.exe_path.clone() else {
+            self.push_log(LogLevel::Warning, "尚未设置 antumbra.exe 路径");
+            return;
+        };
+
+        let mut args = self.base_args();
+        args.extend(command.iter().cloned());
+
+        self.push_log(
+            LogLevel::Info,
+            format!("$ {} {}", ExternalRun::exe_name(&exe), args.join(" ")),
+        );
+
+        match ExternalRun::spawn(&exe, &args) {
+            Ok(run) => {
+                self.external = Some(run);
+                self.external_progress = Some(0.0);
+                self.device.progress = Some(Progress {
+                    label: "外部后端运行中…".to_string(),
+                    done: 0,
+                    total: 100,
+                });
+            }
+            Err(err) => {
+                self.push_log(LogLevel::Error, format!("无法启动外部后端：{err}"));
+            }
+        }
+    }
+
+    pub fn kill_external(&mut self) {
+        if let Some(mut run) = self.external.take() {
+            run.kill();
+        }
+        self.external_progress = None;
+        self.device.progress = None;
+        self.device.status = ConnStatus::Disconnected;
+        self.push_log(LogLevel::Info, "已停止外部后端");
+    }
+
+    fn poll_external(&mut self) {
+        let Some(run) = self.external.as_ref() else { return };
+        let lines = run.drain();
+
+        for (stream, raw) in lines {
+            let text = clean(&raw);
+            if text.is_empty() {
+                continue;
+            }
+            if let Some(percent) = parse_percent(&raw) {
+                self.external_progress = Some(percent);
+                if let Some(progress) = &mut self.device.progress {
+                    progress.done = (percent * 100.0) as u64;
+                }
+            }
+            let level = match stream {
+                Stream::Err => LogLevel::Debug,
+                Stream::Out => LogLevel::Info,
+            };
+            self.push_log(level, text);
+        }
+
+        let code = self.external.as_mut().and_then(ExternalRun::finished);
+        if let Some(code) = code {
+            self.external = None;
+            self.external_progress = None;
+            self.device.progress = None;
+
+            if code == 0 {
+                self.push_log(LogLevel::Success, "外部后端执行完成");
+                if matches!(self.device.status, ConnStatus::Disconnected) {
+                    self.device.status = ConnStatus::Connected(ConnType::Da);
+                    self.device.info = Some(DeviceInfo {
+                        hw_code: 0,
+                        chip: "外部后端会话".to_string(),
+                        soc_id: String::new(),
+                        meid: String::new(),
+                        secure_boot: false,
+                        serial_link_auth: false,
+                        download_auth: false,
+                        storage_bytes: 0,
+                    });
+                }
+            } else {
+                self.push_log(LogLevel::Error, format!("外部后端退出，代码 {code}"));
+                self.device.status = ConnStatus::Disconnected;
+            }
+        }
+    }
+
+    fn run_pending(&mut self, action: PendingAction, path: PathBuf) {
+        let path = path.display().to_string();
+        match action {
+            PendingAction::Scatter => self.run_external(&["scatter".into(), path]),
+            PendingAction::ReadAll => self.run_external(&["read-all".into(), path]),
+            PendingAction::WriteAll => self.run_external(&["write-all".into(), path]),
+        }
+    }
+
+    /// Connects through the external binary and dumps the partition table.
+    pub fn external_connect(&mut self) {
+        if !self.external_mode() {
+            self.start_session();
+            return;
+        }
+        self.run_external(&["pgpt".to_string()]);
     }
 
     fn paint_backdrop(&mut self, ctx: &Context) {
@@ -930,6 +1113,7 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.poll_picks();
+        self.poll_external();
         self.poll_worker();
         self.poll_worker_file();
 
