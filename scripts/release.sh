@@ -6,6 +6,8 @@
 #   scripts/release.sh 2.1.0 --rc --notes-file notes.md
 #   scripts/release.sh 2.1.0 --notes "修了 XXX" --draft
 #   scripts/release.sh 2.1.0 --dry-run             # 只打包，不发 Release
+#   scripts/release.sh 2.1.0 --no-macos            # 只发 Windows + Linux
+#   scripts/release.sh 2.1.0 --macos-only          # 只往已有 Release 补 macOS 产物
 #   scripts/release.sh 2.1.0 --no-watch            # 触发后立刻返回
 #
 # 也可以直接在网页上跑：Actions → Release → Run workflow
@@ -22,6 +24,7 @@ DRAFT=false
 DRY_RUN=false
 WATCH=1
 REPO=""
+TARGETS="all"
 
 usage() {
   awk 'NR > 1 { if ($0 ~ /^#/) { sub(/^# ?/, ""); print } else exit }' "$0"
@@ -47,6 +50,12 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --draft) DRAFT=true; shift ;;
+    --no-macos) TARGETS="no-macos"; shift ;;
+    --macos-only) TARGETS="macos-only"; shift ;;
+    --targets)
+      TARGETS="${2:?--targets 需要值}"
+      shift 2
+      ;;
     --dry-run) DRY_RUN=true; shift ;;
     --no-watch) WATCH=0; shift ;;
     --repo)
@@ -126,6 +135,7 @@ echo
 echo "  仓库：$REPO"
 echo "  版本：$tag（$([[ "$CHANNEL" == "rc" ]] && echo RC 预发行 || echo 常规版)）"
 echo "  草稿：$([[ "$DRAFT" == true ]] && echo 是 || echo 否)"
+echo "  平台：$TARGETS"
 echo "  模式：$([[ "$DRY_RUN" == true ]] && echo dry-run（只打包） || echo 正式发布)"
 if [[ -n "$NOTES" ]]; then
   echo "  自定义说明："
@@ -149,7 +159,8 @@ gh workflow run "$WORKFLOW" \
   -f "channel=$CHANNEL" \
   -f "notes=$NOTES" \
   -f "draft=$DRAFT" \
-  -f "dry_run=$DRY_RUN"
+  -f "dry_run=$DRY_RUN" \
+  -f "targets=$TARGETS"
 
 # ---- 找到刚刚这次 run ----
 started="$(date -u +%s)"

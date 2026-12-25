@@ -13,7 +13,8 @@
 | `fmt` | `cargo fmt --all -- --check`（用 nightly rustfmt，因为 `rustfmt.toml` 里有 nightly 选项） | **只提示不拦**：nightly rustfmt 会随版本漂移，本地跑 `cargo +nightly fmt --all` 就能对齐 |
 | `clippy` | `cargo clippy --workspace --all-targets`（只拦错误，不管 warning） | 修掉真正的编译/逻辑问题 |
 | `test` | `cargo test --workspace --no-fail-fast` | 修测试 |
-| `build` | Linux x86_64 / macOS arm64 / Windows x86_64 三平台编译 CLI + GUI | 平台相关的编译问题 |
+| `build` | Linux x86_64 / Windows x86_64 编译 CLI + GUI | 平台相关的编译问题 |
+| `build-macos` | macOS arm64 编译（**尽力而为**） | **只提示不拦**：公共仓库的 macOS runner 排队超 15 分钟会被 GitHub 直接取消，不是代码问题 |
 
 `build` 的产物会挂在 Actions 运行的 Artifacts 里，保留 7 天，PR 也能下载来试。
 
@@ -40,6 +41,7 @@
 | **notes** | 自定义发行说明（Markdown，可留空）。留空就只有自动生成的变更列表 |
 | **draft** | 勾上 = 先存草稿，自己看过再点发布 |
 | **dry_run** | 勾上 = 只编译打包，不创建 Release（第一次试流程用这个） |
+| **targets** | `all`（默认）= Windows/Linux 编好就发，macOS 排到了再自动补；`no-macos` = 只发 Windows/Linux；`macos-only` = 只补一个 macOS 产物到已有 Release |
 
 3. 点 Run。它会自己：改版本号 → 提交 `chore(release): vX.Y.Z` → 打 tag → 三平台构建打包 → 建 Release。
 
@@ -82,10 +84,14 @@ scripts/bump-version.sh 2.1.0 --skip-gui
 
 ```
 antumbra-2.1.0-linux-x86_64.tar.gz
-antumbra-2.1.0-macos-aarch64.tar.gz
 antumbra-2.1.0-windows-x86_64.zip
+antumbra-2.1.0-macos-aarch64.tar.gz   ← 排队排到了才补上，可能晚几分钟到几十分钟
 SHA256SUMS.txt
 ```
+
+发行分成两段跑：**Windows + Linux 一好就发 Release**（正文里会写一句「macOS 版还在排队」），
+macOS 那边的 job 跑成功后由 `publish-macos` 自动把压缩包补进去、更新 `SHA256SUMS.txt`、
+并把正文重新生成一遍（下载表里就有 macOS 了）。macOS 被取消也不会让整次发行失败。
 
 Release 正文结构：RC 提示（如果是 RC）→ 自定义说明 → 自动变更列表（上个 tag 之后的提交）→ 下载表格 → 校验方式 → 首次运行提示（macOS 去隔离属性、Linux udev、Windows 驱动）。
 
@@ -104,8 +110,15 @@ Release 正文结构：RC 提示（如果是 RC）→ 自定义说明 → 自动
 **版本号提交失败了？**
 多半是分支保护不让 bot 直接推 `main`。两种办法：给 GitHub Actions 开 bypass 权限，或者本地先 `scripts/bump-version.sh 2.1.0` + 提交推送，再来跑工作流（它会发现 tag 不存在但版本号已经是目标值，只补 tag）。
 
-**macOS 的 job 一直在排队，能取消吗？**
-公共仓库的 macOS runner 排队比较久（十几分钟很常见），**别急着取消**——取消会让整次运行变成 failure，Release 也就不会发。真要取消，重跑一次就行：tag 已经存在，工作流会复用它，不会重复提交版本号。
+**macOS 的 job 一直在排队 / 直接被取消了？**
+公共仓库的 macOS runner 池子很小，等满 **15 分钟**还没派到机器，GitHub 会直接把 job 判成 `cancelled`（日志里 `runner` 是空的、一个 step 都没跑）。这不是代码问题。
+
+现在的处理方式：
+
+- CI 里的 macOS 构建是**提示性**的，被取消不会把 PR 拖红；
+- 发行时 Windows + Linux 先发，macOS 后补（见上面 `targets`）；
+- 想补 macOS：`Actions → Release → Run workflow`，版本号填**同一个**，`targets` 选 `macos-only`，它会复用已有 tag、只构建 macOS 并挂到已有 Release 上；
+- 或者过一段时间在失败的那次运行里点 **Re-run failed jobs**。
 
 **构建失败但 tag 已经推上去了？**
 修好代码后：`git tag -d v2.1.0 && git push origin :v2.1.0`，再重跑工作流；或者直接补丁位 +1。

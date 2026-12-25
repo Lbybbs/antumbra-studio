@@ -1,10 +1,14 @@
 name: Release
 
 # 手动发行：Actions → Release → Run workflow
-#   · 自己填版本号（2.1.0 / 2.1.0-rc.1）
-#   · 选 stable 还是 rc（rc 会标成 Pre-release）
+#   · 版本号（2.1.0 / 2.1.0-rc.1）
+#   · 通道 stable / rc（rc 会标成 Pre-release）
 #   · 自定义发行说明（留空就只用自动生成的变更列表）
-#   · 可先 dry-run 只打包不发 Release
+#   · targets：all / no-macos / macos-only
+#       all        —— Windows + Linux 编好就发 Release，macOS 排队排到了再自动补上
+#       no-macos   —— 只发 Windows + Linux
+#       macos-only —— 只补一个 macOS 产物到已有 Release（排队失败后重跑用这个）
+#   · dry-run 只打包不发 Release
 on:
   workflow_dispatch:
     inputs:
@@ -34,6 +38,15 @@ on:
         required: false
         default: false
         type: boolean
+      targets:
+        description: "构建哪些平台（macOS 排队久，失败不影响前面两个）"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - no-macos
+          - macos-only
 
 permissions:
   contents: write
@@ -106,10 +119,9 @@ jobs:
           name: release-notes-input
           path: ${{ runner.temp }}/notes/custom-notes.md
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
 
       - name: 更新版本号 / 打 tag
-        id: bump
         if: ${{ !inputs.dry_run }}
         env:
           TAG: ${{ steps.meta.outputs.tag }}
@@ -141,6 +153,7 @@ jobs:
   build:
     name: 构建 ${{ matrix.platform }}
     needs: prepare
+    if: ${{ inputs.targets != 'macos-only' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -148,8 +161,6 @@ jobs:
         include:
           - platform: linux-x86_64
             os: ubuntu-latest
-          - platform: macos-aarch64
-            os: macos-latest
           - platform: windows-x86_64
             os: windows-latest
     steps:
@@ -198,9 +209,46 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  build-macos:
+    name: 构建 macos-aarch64
+    needs: prepare
+    # macOS 的 runner 池子小、经常排 15 分钟还排不到就被 GitHub 取消；
+    # 这里允许失败，Release 先发 Windows + Linux，macOS 好了再补（见 publish-macos）。
+    continue-on-error: true
+    if: ${{ inputs.targets != 'no-macos' }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout }}
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos-aarch64
+
+      - name: 编译并打包
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          bash scripts/package.sh --platform macos-aarch64 --version "$VERSION" --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-macos-aarch64
+          path: dist/antumbra-*
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    name: 发布
+    name: 发布（Windows + Linux）
     needs: [prepare, build]
+    if: ${{ needs.build.result == 'success' && inputs.targets != 'macos-only' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -238,6 +286,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           CHANNEL: ${{ inputs.channel }}
           REPO: ${{ github.repository }}
+          TARGETS: ${{ inputs.targets }}
         run: |
           set -euo pipefail
           assets="$(find dist -maxdepth 1 -type f | tr '\n' ' ')"
@@ -248,6 +297,9 @@ jobs:
             --repo "$REPO" \
             --custom notes/custom-notes.md \
             --assets "$assets" >release-body.md
+          if [[ "$TARGETS" != "no-macos" ]]; then
+            printf '\n> 🍎 **macOS（arm64）版**还在 GitHub 的 macOS runner 队列里排队，\n> 编译完成后会自动补到这个 Release（失败的话重新跑一次 targets=macos-only 就行）。\n' >>release-body.md
+          fi
           echo "----- 发行说明预览 -----"
           cat release-body.md
 
@@ -278,7 +330,6 @@ jobs:
           fi
           # tag 已经由 prepare 推好了，这里不再创建
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            # 重跑同一个版本：覆盖说明和素材，不重复建 Release
             echo "Release $TAG 已存在，更新说明并覆盖素材"
             gh release edit "$TAG" --title "$title" --notes-file release-body.md \
               --repo "$GITHUB_REPOSITORY"
@@ -293,3 +344,83 @@ jobs:
         shell: bash
         run: |
           echo "::notice::dry-run 模式：只打包，没有创建 Release。产物在本次运行的 Artifacts 里。"
+
+  publish-macos:
+    name: 补上 macOS 产物
+    needs: [prepare, build-macos]
+    if: ${{ needs.build-macos.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-macos-aarch64
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes-input
+          path: notes
+
+      - name: dry-run 提示
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          ls -l dist
+          echo "::notice::dry-run 模式：没有上传 macOS 产物。"
+
+      - name: 上传 macOS 产物并更新校验和
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          archive="$(find dist -maxdepth 1 -name 'antumbra-*.tar.gz' | head -n 1)"
+          [[ -n "$archive" ]] || {
+            echo "::error::没找到 macOS 压缩包"
+            exit 1
+          }
+
+          # 1) 上传产物（同版本重跑时覆盖）
+          gh release upload "$TAG" "$archive" --clobber --repo "$GITHUB_REPOSITORY"
+
+          # 2) 更新 SHA256SUMS：拿旧的追加一行，没有就新建
+          mkdir -p sums
+          gh release download "$TAG" -p SHA256SUMS.txt -D sums --repo "$GITHUB_REPOSITORY" ||
+            : >sums/SHA256SUMS.txt
+          (cd dist && sha256sum "$(basename "$archive")") >>sums/SHA256SUMS.txt
+          sort -u sums/SHA256SUMS.txt -o sums/SHA256SUMS.txt
+          gh release upload "$TAG" sums/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: 重新生成发行说明
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 从 Release 里拿全部素材名（这时已经包含 macOS）
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            -q '.assets[].name' >assets.txt
+          assets="$(sed 's|^|dist/|' assets.txt | tr '\n' ' ')"
+
+          bash scripts/gen-notes.sh \
+            --tag "$TAG" \
+            --version "$VERSION" \
+            --channel "$CHANNEL" \
+            --repo "$REPO" \
+            --custom notes/custom-notes.md \
+            --assets "$assets" >release-body.md
+
+          gh release edit "$TAG" --notes-file release-body.md --repo "$GITHUB_REPOSITORY"
+          echo "已把 macOS 产物补进 Release：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
