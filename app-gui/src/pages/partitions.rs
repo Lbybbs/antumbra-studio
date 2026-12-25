@@ -128,7 +128,7 @@ fn partition_row(ui: &mut Ui, index: usize, item: &PartitionRow) {
         painter.rect_filled(rect, CornerRadius::same(6), theme::stripe());
     }
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), theme::raised());
+        painter.rect_filled(rect, CornerRadius::same(6), theme::hover());
     }
 
     let name_x = rect.left() + 10.0;

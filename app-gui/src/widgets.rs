@@ -46,7 +46,7 @@ pub fn nav_row(ui: &mut Ui, icon: Icon, label: &str, selected: bool) -> Response
         );
         painter.rect_filled(bar, CornerRadius::same(2), theme::accent());
     } else if hovered {
-        painter.rect_filled(rect, CornerRadius::same(12), theme::raised());
+        painter.rect_filled(rect, CornerRadius::same(12), theme::hover());
     }
 
     let icon_rect = Rect::from_center_size(
@@ -114,7 +114,7 @@ pub fn button(ui: &mut Ui, label: &str, icon: Option<Icon>, kind: ButtonKind) ->
             (fill, Stroke::NONE, Color32::WHITE)
         }
         ButtonKind::Ghost => (
-            if hovered { theme::raised_hi() } else { theme::raised() },
+            if hovered { theme::hover_strong() } else { theme::raised() },
             theme::border(),
             theme::text(),
         ),
@@ -127,7 +127,11 @@ pub fn button(ui: &mut Ui, label: &str, icon: Option<Icon>, kind: ButtonKind) ->
             egui::Stroke::new(1.0_f32, theme::with_alpha(theme::danger(), 90)),
             theme::danger(),
         ),
-        ButtonKind::Subtle => (Color32::TRANSPARENT, Stroke::NONE, theme::text_dim()),
+        ButtonKind::Subtle => (
+            if hovered { theme::overlay(16) } else { Color32::TRANSPARENT },
+            Stroke::NONE,
+            theme::text_dim(),
+        ),
     };
 
     let painter = ui.painter();

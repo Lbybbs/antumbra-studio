@@ -108,6 +108,11 @@ pub struct Palette {
     pub raised_hi: Color32,
     pub hairline: Color32,
 
+    /// 悬停底色。深色主题可以直接用 raised 系列，浅色主题必须比底色暗一档，
+    /// 否则白色控件压在白色卡片上完全看不出反馈。
+    pub hover: Color32,
+    pub hover_strong: Color32,
+
     /// 卡片填充（带透明度，玻璃感靠它）。
     pub surface: Color32,
     pub surface_sunken: Color32,
@@ -150,6 +155,8 @@ pub static PENUMBRA_DARK: LazyLock<Palette> = LazyLock::new(|| Palette {
     raised: rgb(38, 38, 54),
     raised_hi: rgb(50, 50, 71),
     hairline: rgb(44, 44, 62),
+    hover: rgb(38, 38, 54),
+    hover_strong: rgb(50, 50, 71),
     surface: rgba(24, 24, 37, 215),
     surface_sunken: rgb(15, 15, 24),
     sidebar: rgba(9, 9, 15, 150),
@@ -178,6 +185,8 @@ pub static PENUMBRA_LIGHT: LazyLock<Palette> = LazyLock::new(|| Palette {
     raised: rgb(255, 255, 255),
     raised_hi: rgb(241, 239, 248),
     hairline: rgb(226, 223, 236),
+    hover: rgb(242, 241, 245),
+    hover_strong: rgb(232, 230, 239),
     surface: rgba(255, 255, 255, 232),
     surface_sunken: rgb(242, 240, 248),
     sidebar: rgba(255, 255, 255, 172),
@@ -206,6 +215,8 @@ pub static CLAUDE_LIGHT: LazyLock<Palette> = LazyLock::new(|| Palette {
     raised: rgb(255, 255, 255),
     raised_hi: rgb(244, 239, 230),
     hairline: rgb(230, 223, 211),
+    hover: rgb(243, 241, 238),
+    hover_strong: rgb(234, 231, 226),
     surface: rgba(255, 255, 255, 236),
     surface_sunken: rgb(245, 241, 232),
     sidebar: rgba(255, 255, 255, 176),
@@ -234,6 +245,8 @@ pub static CLAUDE_DARK: LazyLock<Palette> = LazyLock::new(|| Palette {
     raised: rgb(51, 50, 49),
     raised_hi: rgb(62, 60, 58),
     hairline: rgb(66, 63, 60),
+    hover: rgb(51, 50, 49),
+    hover_strong: rgb(62, 60, 58),
     surface: rgba(38, 38, 37, 235),
     surface_sunken: rgb(26, 25, 24),
     sidebar: rgba(20, 19, 18, 152),
@@ -323,6 +336,14 @@ pub fn raised_hi() -> Color32 {
 }
 pub fn hairline() -> Color32 {
     current().hairline
+}
+
+pub fn hover() -> Color32 {
+    current().hover
+}
+
+pub fn hover_strong() -> Color32 {
+    current().hover_strong
 }
 
 pub fn sidebar() -> Color32 {

@@ -602,7 +602,7 @@ fn action_row(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> Res
     let painter = ui.painter();
 
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(11), theme::raised());
+        painter.rect_filled(rect, CornerRadius::same(11), theme::hover());
     }
 
     let icon_center = pos2(rect.left() + 24.0, rect.center().y);
