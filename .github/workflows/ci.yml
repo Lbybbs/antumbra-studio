@@ -169,36 +169,3 @@ jobs:
           path: ${{ matrix.binaries }}
           if-no-files-found: error
           retention-days: 7
-
-  build-macos:
-    name: build（macOS arm64，排队可能很久）
-    # GitHub 公共仓库的 macOS runner 池子小，排队超 15 分钟会被直接取消。
-    # 这里允许失败：mac 的构建只当参考，不值得因为它把 PR 卡红。
-    #
-    # 想换成自己的机器：在仓库 Settings → Variables 里加 `MACOS_RUNNER=self-hosted`
-    # （自托管 runner 默认带 self-hosted 标签），这条就会跑在本地 Mac 上。
-    continue-on-error: true
-    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: 安装 Rust（stable）
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: 缓存 cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: build-macos
-
-      - name: 构建 CLI + GUI
-        run: cargo build --release -p antumbra -p antumbra-gui
-
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: antumbra-macos-aarch64
-          path: |
-            target/release/antumbra
-            target/release/antumbra-gui
-          if-no-files-found: error
-          retention-days: 7

@@ -1,0 +1,58 @@
+name: CI (macOS)
+
+# macOS 单独一个工作流，理由：公共仓库的 macOS runner 池子小，排队超 15 分钟会被
+# GitHub 直接取消（runner 为空、0 个 step）。放在主 CI 里会把整次运行拖红，
+# 拆出来以后主 CI 只看 Linux / Windows，macOS 这边红了自己看。
+#
+# 想换成自己的机器：仓库 Settings → Variables 加 `MACOS_RUNNER=self-hosted`，
+# 就会跑在自托管 runner 上；删掉变量回 GitHub 托管。
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  build:
+    name: build（macOS arm64）
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: build-macos
+
+      - name: 构建 CLI + GUI
+        run: cargo build --release -p antumbra -p antumbra-gui
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: antumbra-macos-aarch64
+          path: |
+            target/release/antumbra
+            target/release/antumbra-gui
+          if-no-files-found: error
+          retention-days: 7
