@@ -78,7 +78,7 @@ EOF
 fi
 
 # ---------- 自定义说明 ----------
-if [[ -n "$CUSTOM" && -s "$CUSTOM" ]]; then
+if [[ -n "$CUSTOM" && -s "$CUSTOM" ]] && grep -q '[^[:space:]]' "$CUSTOM"; then
   echo "## 版本说明"
   echo
   cat "$CUSTOM"
