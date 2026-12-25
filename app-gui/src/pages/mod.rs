@@ -3,6 +3,7 @@
     SPDX-FileCopyrightText: 2026 Shomy
 */
 
+pub mod about;
 pub mod backup;
 pub mod bootloader;
 pub mod dashboard;
@@ -22,6 +23,7 @@ pub enum Page {
     Bootloader,
     Logs,
     Settings,
+    About,
 }
 
 impl Page {
@@ -34,6 +36,7 @@ impl Page {
             "bootloader" => Self::Bootloader,
             "logs" => Self::Logs,
             "settings" => Self::Settings,
+            "about" => Self::About,
             _ => return None,
         })
     }
@@ -47,10 +50,11 @@ impl Page {
             Self::Bootloader => "bootloader",
             Self::Logs => "logs",
             Self::Settings => "settings",
+            Self::About => "about",
         }
     }
 
-    pub const NAV: [(Page, &'static str, Icon); 7] = [
+    pub const NAV: [(Page, &'static str, Icon); 8] = [
         (Page::Dashboard, "概览", Icon::Dashboard),
         (Page::Flash, "刷机", Icon::Flash),
         (Page::Partitions, "分区", Icon::Partitions),
@@ -58,6 +62,7 @@ impl Page {
         (Page::Bootloader, "Bootloader", Icon::Shield),
         (Page::Logs, "运行日志", Icon::Terminal),
         (Page::Settings, "设置", Icon::Settings),
+        (Page::About, "关于", Icon::Info),
     ];
 }
 

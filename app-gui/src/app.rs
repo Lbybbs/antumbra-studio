@@ -302,6 +302,12 @@ impl App {
         let auth_data =
             self.device.auth_path.as_ref().and_then(|path| std::fs::read(path).ok());
 
+        // 天玑 9500 的 DA 授权包（all-in-one signature）也通过这个 Auth 文件选择：
+        // 没有可用签名器时会用它走 SLA-overflow 绕过（见 core/src/da/xml/sla_overflow.rs）。
+        if let Some(path) = &self.device.auth_path {
+            penumbra::da::xml::set_allinone_signature_path(path);
+        }
+
         let params = ConnectParams {
             vid: None,
             pid: None,
@@ -314,6 +320,22 @@ impl App {
         self.backend = Some(Backend { cmd_tx, event_rx });
         self.device.status = ConnStatus::Connecting;
         self.push_log(LogLevel::Info, "正在等待设备接入…");
+    }
+
+    /// 自动进入 Preloader：先让 worker 开始等端口，再用 adb 触发 reboot edl。
+    /// 天玑机型的 preloader 窗口只有一两秒，所以顺序不能反。
+    pub fn auto_enter_preloader(&mut self) {
+        if self.device.status == ConnStatus::Disconnected {
+            self.start_session();
+        }
+        self.push_log(LogLevel::Info, "正在用 adb 触发 reboot edl …");
+        match crate::adb::reboot_edl() {
+            Ok(msg) => self.push_log(LogLevel::Success, msg),
+            Err(err) => self.push_log(
+                LogLevel::Error,
+                format!("{err}\n可改用手动方式：关机 → 按住音量+ / 音量- → 插线"),
+            ),
+        }
     }
 
     pub fn stop_session(&mut self) {
@@ -1156,6 +1178,7 @@ impl eframe::App for App {
                             Page::Bootloader => self.bootloader_page(ui),
                             Page::Logs => self.logs_page(ui),
                             Page::Settings => self.settings_page(ui),
+                            Page::About => self.about_page(ui),
                         }
                     });
             });

@@ -3,6 +3,7 @@
     SPDX-FileCopyrightText: 2026 Shomy
 */
 
+mod adb;
 mod app;
 mod config;
 mod device;

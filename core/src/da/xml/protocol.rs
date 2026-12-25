@@ -10,7 +10,7 @@ use hacc::DaEntry;
 use hacc::TryRead;
 #[cfg(feature = "exploits")]
 use hacc::TryWrite;
-use log::{debug, error, info, trace};
+use log::{debug, error, info, trace, warn};
 use memchr::memmem;
 
 use crate::activity::{Activity, DeviceActivity};
@@ -923,6 +923,17 @@ impl DownloadProtocol for Xml {
 
         let auth = AuthManager::get();
         if !auth.can_sign(da2) {
+            // No signer for this DA key: try the old-DA SECURITY-SET-FLASH-POLICY
+            // download size integer overflow (CVE-2026-68600) before giving up.
+            match super::sla_overflow::try_bypass(self, port) {
+                Ok(true) => {
+                    info!("DA SLA bypassed via overflow - full access granted");
+                    return Ok(());
+                }
+                Ok(false) => warn!("[SLA-overflow] bypass failed"),
+                Err(e) => warn!("[SLA-overflow] bypass failed: {e}"),
+            }
+
             #[cfg(feature = "exploits")]
             {
                 info!("No available signers for DA SLA, trying dummy signature...");

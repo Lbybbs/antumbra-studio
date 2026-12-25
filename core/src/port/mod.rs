@@ -81,6 +81,15 @@ impl PortType {
     ) -> Result<Option<Self>> {
         match backend {
             PortBackend::Auto => {
+                // macOS: nusb 的 IOKit 后端在部分 MTK 设备上 bulk 传输会直接失败
+                // (e00002d8 / e00002c0)，所以优先用 libusb。
+                #[cfg(all(feature = "rusb", target_os = "macos"))]
+                {
+                    if let Some(port) = LibUsbMTKPort::find_device(vid, pid)? {
+                        return Ok(Some(Self::Libusb(port)));
+                    }
+                }
+
                 #[cfg(feature = "nusb")]
                 {
                     if let Some(port) = UsbMTKPort::find_device(vid, pid)? {
@@ -121,6 +130,13 @@ impl PortType {
     ) -> Result<Option<Self>> {
         match backend {
             PortBackend::Auto => {
+                #[cfg(all(feature = "rusb", target_os = "macos"))]
+                if let Some(mut port) = LibUsbMTKPort::find_device(vid, pid)?
+                    && port.open().is_ok()
+                {
+                    return Ok(Some(Self::Libusb(port)));
+                }
+
                 #[cfg(feature = "nusb")]
                 if let Some(mut port) = UsbMTKPort::find_device(vid, pid)?
                     && port.open().is_ok()

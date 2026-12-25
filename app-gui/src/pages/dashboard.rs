@@ -130,6 +130,15 @@ impl App {
                     {
                         self.external_connect();
                     }
+
+                    if widgets::button(ui, "自动进 Preloader", Some(Icon::Refresh), ButtonKind::Primary)
+                        .on_hover_text(
+                            "用 adb 触发 reboot edl，并自动等待 Preloader 端口。\n                             需要：手机已开机 + USB 调试已开启 + 已 root（su）。",
+                        )
+                        .clicked()
+                    {
+                        self.auto_enter_preloader();
+                    }
                 }
             });
 

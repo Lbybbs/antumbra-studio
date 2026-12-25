@@ -45,6 +45,7 @@ pub enum Icon {
     Plus,
     Search,
     Usb,
+    Info,
 }
 
 fn point(rect: Rect, x: f32, y: f32) -> Pos2 {
@@ -401,6 +402,22 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 painter,
                 box_rect,
                 &[(15.0 / 24.0, 15.0 / 24.0), (20.0 / 24.0, 20.0 / 24.0)],
+                stroke,
+            );
+        }
+
+        Icon::Info => {
+            let center = box_rect.center();
+            painter.circle_stroke(center, unit * 0.34, stroke);
+            painter.circle_filled(
+                point(box_rect, 12.0 / 24.0, 7.6 / 24.0),
+                unit * 0.055,
+                color,
+            );
+            line(
+                painter,
+                box_rect,
+                &[(12.0 / 24.0, 11.0 / 24.0), (12.0 / 24.0, 17.2 / 24.0)],
                 stroke,
             );
         }

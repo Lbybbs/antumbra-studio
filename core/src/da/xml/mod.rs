@@ -11,6 +11,8 @@ mod flash;
 #[cfg(feature = "exploits")]
 mod patch;
 mod protocol;
+mod sla_overflow;
+pub use sla_overflow::set_allinone_signature_path;
 mod storage;
 pub use cmd::*;
 #[cfg(feature = "exploits")]

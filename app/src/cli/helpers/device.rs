@@ -25,6 +25,11 @@ pub fn setup_device<'a>(
     pl_data: Option<&'a [u8]>,
     auth_data: Option<&'a [u8]>,
 ) -> Result<Device<'a, PortType>> {
+    // `--auth` 同时也是天玑 9500 的 all-in-one signature（DA SLA overflow 绕过用）。
+    if let Some(auth_path) = &args.auth_file {
+        penumbra::da::xml::set_allinone_signature_path(auth_path);
+    }
+
     let usb_log_channel = state.usb_log || args.usb_log;
 
     let mut last_seen = Instant::now();

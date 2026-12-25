@@ -159,6 +159,7 @@ fn run_worker(
     let mut dev: Device<'_, PortType> = match builder.build() {
         Ok(dev) => dev,
         Err(e) => {
+            eprintln!("[worker] 设备初始化失败：{e}");
             let _ = event_tx.send(DeviceEvent::Error(format!("设备初始化失败：{e}")));
             let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
             return;
@@ -166,12 +167,14 @@ fn run_worker(
     };
 
     if let Err(e) = dev.init() {
+        eprintln!("[worker] 初始化失败：{e}");
         let _ = event_tx.send(DeviceEvent::Error(format!("初始化失败：{e}")));
         let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
         return;
     }
 
     if let Err(e) = dev.enter_da_mode() {
+        eprintln!("[worker] 进入 DA 模式失败：{e}");
         let _ = event_tx.send(DeviceEvent::Error(format!("进入 DA 模式失败：{e}")));
         let _ = event_tx.send(DeviceEvent::StatusChanged(DeviceStatus::Disconnected));
         return;

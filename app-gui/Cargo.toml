@@ -28,7 +28,7 @@ dirs = "6"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-penumbra = { path = "../core", package = "penumbra-mtk", default-features = false, features = ["serial-ctrl-transfers"] }
+penumbra = { path = "../core", package = "penumbra-mtk", default-features = false, features = ["serial-ctrl-transfers", "libusb"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 penumbra = { path = "../core", package = "penumbra-mtk", default-features = false, features = ["nusb", "serial"] }

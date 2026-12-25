@@ -231,6 +231,7 @@ impl<'a, P: MtkPort> Device<'a, P> {
         let soc_id = pl.get_soc_id().unwrap_or_default();
         // MTK removed MEID on newer preloaders.
         let meid = pl.get_meid().unwrap_or_default();
+        log::debug!("MEID len = {}", meid.len());
 
         // Might look redundant, but most devices can work even without knowing
         // the SoC. While we prefer to know, it's better to allow the device to work
@@ -261,11 +262,16 @@ impl<'a, P: MtkPort> Device<'a, P> {
 
         let devinfo = DevInfo::new(devinfo);
 
+        // SendAuth 只在 BROM 下有效（Preloader 没有 GFH ToolAuth 的 SendAuth 通路，
+        // 天玑 9500 的 DA 授权走 DA 的 SECURITY-SET-ALLINONE-SIGNATURE，见
+        // da/xml/sla_overflow.rs）。所以这里保持只在 BROM 发送。
         if (devinfo.sla_enabled() || devinfo.daa_enabled())
             && conn_type == ConnectionType::Brom
             && let Some(auth) = &self.auth_data
         {
+            log::info!("sending auth ({} bytes) ...", auth.len());
             pl.send_auth(auth)?;
+            log::info!("auth sent ok");
             if devinfo.sla_enabled() {
                 let file = GfhFile::try_read(auth)?;
 
