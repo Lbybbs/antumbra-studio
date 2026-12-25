@@ -3,7 +3,7 @@
     SPDX-FileCopyrightText: 2026 Shomy
 */
 
-use egui::{Color32, CornerRadius, RichText, Sense, Ui};
+use egui::{CornerRadius, RichText, Sense, Ui};
 
 use crate::app::App;
 use crate::icons::Icon;
@@ -31,13 +31,13 @@ impl App {
                             RichText::new("安全配置")
                                 .size(14.0)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::text()),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let (label, color) = match &self.device.info {
-                                Some(info) if info.secure_boot => ("安全启动已开启", theme::WARNING),
-                                Some(_) => ("安全启动已关闭", theme::SUCCESS),
-                                None => ("未读取", theme::TEXT_MUTED),
+                                Some(info) if info.secure_boot => ("安全启动已开启", theme::warning()),
+                                Some(_) => ("安全启动已关闭", theme::success()),
+                                None => ("未读取", theme::text_muted()),
                             };
                             widgets::pill(ui, label, color);
                         });
@@ -73,7 +73,7 @@ impl App {
                         RichText::new("解锁与锁定")
                             .size(14.0)
                             .strong()
-                            .color(theme::TEXT),
+                            .color(theme::text()),
                     );
                     ui.add_space(4.0);
                     ui.label(
@@ -81,7 +81,7 @@ impl App {
                             "解锁仅在 bootloader 存在已知漏洞的设备上有效。锁定会恢复安全启动校验，可能导致第三方系统无法启动。",
                         )
                         .size(12.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                     );
                     ui.add_space(14.0);
 
@@ -151,12 +151,12 @@ fn flag_row(ui: &mut Ui, label: &str, enabled: Option<bool>) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 34.0), Sense::hover());
     let painter = ui.painter();
 
-    painter.rect_filled(rect, CornerRadius::same(9), theme::STRIPE);
+    painter.rect_filled(rect, CornerRadius::same(9), theme::stripe());
 
     let (text, color) = match enabled {
-        Some(true) => ("已开启", theme::WARNING),
-        Some(false) => ("已关闭", theme::SUCCESS),
-        None => ("--", theme::TEXT_MUTED),
+        Some(true) => ("已开启", theme::warning()),
+        Some(false) => ("已关闭", theme::success()),
+        None => ("--", theme::text_muted()),
     };
 
     painter.text(
@@ -164,7 +164,7 @@ fn flag_row(ui: &mut Ui, label: &str, enabled: Option<bool>) {
         egui::Align2::LEFT_CENTER,
         label,
         egui::FontId::proportional(12.5),
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
     painter.text(
         egui::pos2(rect.right() - 14.0, rect.center().y),
@@ -174,5 +174,4 @@ fn flag_row(ui: &mut Ui, label: &str, enabled: Option<bool>) {
         color,
     );
 
-    let _ = Color32::WHITE;
 }

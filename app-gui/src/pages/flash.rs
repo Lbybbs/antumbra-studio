@@ -28,7 +28,7 @@ impl App {
                     feature_header(
                         ui,
                         Icon::Flash,
-                        theme::ACCENT,
+                        theme::accent(),
                         "Scatter 刷机",
                         "选择 MTK scatter 文件（txt / xml），程序会解析分区表并按顺序写入。适合整包固件。",
                     );
@@ -56,7 +56,7 @@ impl App {
                         ui.label(
                             RichText::new("将先请求选择文件")
                                 .size(11.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                     });
                 });
@@ -68,7 +68,7 @@ impl App {
                     feature_header(
                         ui,
                         Icon::Upload,
-                        theme::INFO,
+                        theme::info(),
                         "从备份还原",
                         "选择一个包含 <分区名>.bin 的目录，把其中的镜像逐个写回对应分区，缺失的分区会自动跳过。",
                     );
@@ -130,7 +130,7 @@ pub(crate) fn feature_header(
     ui.horizontal(|ui| {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 40.0), Sense::hover());
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(12), theme::blend(theme::PANEL, tone, 0.20));
+            .rect_filled(rect, CornerRadius::same(12), theme::blend(theme::panel(), tone, 0.20));
         crate::icons::paint(
             ui.painter(),
             egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(20.0)),
@@ -140,12 +140,12 @@ pub(crate) fn feature_header(
 
         ui.add_space(6.0);
         ui.vertical(|ui| {
-            ui.label(RichText::new(title).size(15.0).strong().color(theme::TEXT));
+            ui.label(RichText::new(title).size(15.0).strong().color(theme::text()));
             ui.add_space(2.0);
             ui.label(
                 RichText::new(body)
                     .size(12.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
         });
     });
@@ -157,17 +157,20 @@ pub(crate) fn bullet(ui: &mut Ui, text: &str) {
         ui.painter().circle_filled(
             egui::pos2(rect.left() + 3.0, rect.center().y),
             2.5,
-            theme::ACCENT,
+            theme::accent(),
         );
-        ui.label(RichText::new(text).size(12.0).color(theme::TEXT_DIM));
+        ui.label(RichText::new(text).size(12.0).color(theme::text_dim()));
     });
     ui.add_space(4.0);
 }
 
 pub(crate) fn warning_card(ui: &mut Ui, title: &str, body: &str) {
     egui::Frame::new()
-        .fill(Color32::from_rgb(34, 30, 22))
-        .stroke(egui::Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(251, 191, 36, 70)))
+        .fill(theme::tint(theme::warning(), 0.12))
+        .stroke(egui::Stroke::new(
+            1.0_f32,
+            theme::with_alpha(theme::warning(), 70),
+        ))
         .corner_radius(CornerRadius::same(14))
         .inner_margin(egui::Margin::same(16))
         .show(ui, |ui| {
@@ -178,12 +181,12 @@ pub(crate) fn warning_card(ui: &mut Ui, title: &str, body: &str) {
                     ui.painter(),
                     egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(16.0)),
                     Icon::Shield,
-                    theme::WARNING,
+                    theme::warning(),
                 );
                 ui.add_space(4.0);
-                ui.label(RichText::new(title).size(13.0).strong().color(theme::WARNING));
+                ui.label(RichText::new(title).size(13.0).strong().color(theme::warning()));
             });
             ui.add_space(6.0);
-            ui.label(RichText::new(body).size(11.5).color(theme::TEXT_DIM));
+            ui.label(RichText::new(body).size(11.5).color(theme::text_dim()));
         });
 }

@@ -53,11 +53,11 @@ impl ConnStatus {
         }
     }
 
-    pub const fn color(self) -> Color32 {
+    pub fn color(self) -> Color32 {
         match self {
-            Self::Disconnected => theme::TEXT_MUTED,
-            Self::Connecting => theme::WARNING,
-            Self::Connected(_) => theme::SUCCESS,
+            Self::Disconnected => theme::text_muted(),
+            Self::Connecting => theme::warning(),
+            Self::Connected(_) => theme::success(),
         }
     }
 

@@ -21,6 +21,7 @@ use egui::{
 
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, Instant};
 
 use crate::config::GuiConfig;
 use crate::external::{ExternalRun, Stream, clean, parse_percent};
@@ -35,6 +36,11 @@ pub struct App {
     pub device: DeviceState,
     pub log: Vec<LogLine>,
     pub backdrop: Option<TextureHandle>,
+    pub theme: theme::ThemeId,
+    /// 当前 adb / fastboot 里看得到的设备，用来决定要不要给「重启到 EDL」入口。
+    pub probe: Option<HostProbe>,
+    probe_rx: Option<Receiver<Option<HostProbe>>>,
+    probe_at: Option<Instant>,
     pub pick_rx: Option<Receiver<(PickKind, Option<PathBuf>)>>,
     pub pending_action: Option<PendingAction>,
     pub exe_path: Option<PathBuf>,
@@ -53,6 +59,39 @@ struct Backend {
 
 pub enum Modal {
     Partitions { items: Vec<(String, u64, bool)> },
+}
+
+/// 已经从系统里认出来的、能主动跳进 EDL 的设备。
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HostProbe {
+    Adb,
+    Fastboot,
+}
+
+impl HostProbe {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Adb => "adb",
+            Self::Fastboot => "fastboot",
+        }
+    }
+
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Adb => "需要 USB 调试已开启 + 已 root（su）",
+            Self::Fastboot => "需要 bootloader 已解锁，且设备停在 fastboot 模式",
+        }
+    }
+
+    fn detect() -> Option<Self> {
+        if crate::adb::has_device() {
+            Some(Self::Adb)
+        } else if crate::fastboot::has_device() {
+            Some(Self::Fastboot)
+        } else {
+            None
+        }
+    }
 }
 
 /// Headless screenshot driver used while generating documentation images.
@@ -98,13 +137,13 @@ pub enum LogLevel {
 }
 
 impl LogLevel {
-    pub const fn color(self) -> Color32 {
+    pub fn color(self) -> Color32 {
         match self {
-            Self::Info => theme::INFO,
-            Self::Success => theme::SUCCESS,
-            Self::Warning => theme::WARNING,
-            Self::Error => theme::DANGER,
-            Self::Debug => theme::TEXT_MUTED,
+            Self::Info => theme::info(),
+            Self::Success => theme::success(),
+            Self::Warning => theme::warning(),
+            Self::Error => theme::danger(),
+            Self::Debug => theme::text_muted(),
         }
     }
 
@@ -123,10 +162,17 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
         theme::install_fonts(ctx);
-        theme::install_style(ctx);
 
         let saved = GuiConfig::load();
         let saved_exe = saved.exe.clone();
+
+        // 截图时可以指定主题：ANTUMBRA_GUI_THEME=claude-light
+        let theme_id = std::env::var("ANTUMBRA_GUI_THEME")
+            .ok()
+            .and_then(|value| theme::ThemeId::from_slug(&value))
+            .or_else(|| saved.theme.as_deref().and_then(theme::ThemeId::from_slug))
+            .unwrap_or(theme::ThemeId::PenumbraDark);
+        theme::set_theme(ctx, theme_id);
 
         let mut app = Self {
             page: Page::Dashboard,
@@ -138,6 +184,10 @@ impl App {
             },
             log: Vec::new(),
             backdrop: load_backdrop(ctx),
+            theme: theme_id,
+            probe: None,
+            probe_rx: None,
+            probe_at: None,
             pick_rx: None,
             pending_action: None,
             exe_path: saved_exe,
@@ -150,7 +200,10 @@ impl App {
         };
 
         if app.snapshot.is_some() {
-            app.seed_demo();
+            // 截图时可以选：connected（默认）或 empty（空状态页）
+            if std::env::var("ANTUMBRA_GUI_DEMO").as_deref() != Ok("empty") {
+                app.seed_demo();
+            }
         }
 
         app.push_log(LogLevel::Info, "Antumbra Studio 已启动");
@@ -161,6 +214,56 @@ impl App {
 
     /// Opens the native file dialog on a helper thread so the interface keeps
     /// rendering while the user browses.
+    /// 每 2.5 秒在后台看一眼系统里有没有 adb / fastboot 设备。
+    /// 有的话概览页才给「重启到 EDL」入口——单纯靠这个提示，
+    /// 不会让黑砖用户误以为必须先开机。
+    fn poll_probe(&mut self) {
+        if self.snapshot.is_some() {
+            // 截图模式不跑真命令，用 ANTUMBRA_GUI_PROBE 指定
+            self.probe = match std::env::var("ANTUMBRA_GUI_PROBE").as_deref() {
+                Ok("adb") => Some(HostProbe::Adb),
+                Ok("fastboot") => Some(HostProbe::Fastboot),
+                _ => None,
+            };
+            return;
+        }
+
+        if let Some(rx) = &self.probe_rx {
+            match rx.try_recv() {
+                Ok(found) => {
+                    self.probe = found;
+                    self.probe_rx = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.probe_rx = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+
+        let wanted = self.page == Page::Dashboard
+            && self.device.status == ConnStatus::Disconnected
+            && self.external.is_none();
+
+        if !wanted {
+            self.probe = None;
+            return;
+        }
+
+        if self.probe_rx.is_some() {
+            return;
+        }
+
+        if self.probe_at.is_some_and(|last| last.elapsed() < Duration::from_millis(2500)) {
+            return;
+        }
+        self.probe_at = Some(Instant::now());
+
+        let (tx, rx) = mpsc::channel();
+        self.probe_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(HostProbe::detect());
+        });
+    }
+
     pub fn pick_for(&mut self, kind: PickKind, action: Option<PendingAction>) {
         self.pending_action = action;
         self.pick_file(kind);
@@ -258,8 +361,20 @@ impl App {
             preloader: self.device.preloader_path.clone(),
             auth: self.device.auth_path.clone(),
             exe: self.exe_path.clone(),
+            theme: Some(self.theme.slug().to_string()),
         }
         .save();
+    }
+
+    /// 切换主题并记住选择。
+    pub fn set_theme(&mut self, ctx: &Context, id: theme::ThemeId) {
+        if self.theme == id {
+            return;
+        }
+        self.theme = id;
+        theme::set_theme(ctx, id);
+        self.persist_config();
+        self.push_log(LogLevel::Debug, format!("主题已切换：{}", id.label()));
     }
 
     pub fn push_log(&mut self, level: LogLevel, text: impl Into<String>) {
@@ -322,14 +437,19 @@ impl App {
         self.push_log(LogLevel::Info, "正在等待设备接入…");
     }
 
-    /// 自动进入 Preloader：先让 worker 开始等端口，再用 adb 触发 reboot edl。
+    /// 自动进入 EDL：先让 worker 开始等端口，再用 adb / fastboot 把设备踢进去。
     /// 天玑机型的 preloader 窗口只有一两秒，所以顺序不能反。
-    pub fn auto_enter_preloader(&mut self) {
+    pub fn auto_enter_preloader(&mut self, way: HostProbe) {
         if self.device.status == ConnStatus::Disconnected {
             self.start_session();
         }
-        self.push_log(LogLevel::Info, "正在用 adb 触发 reboot edl …");
-        match crate::adb::reboot_edl() {
+        self.push_log(LogLevel::Info, format!("正在用 {} 让设备重启到 EDL …", way.label()));
+        let result = match way {
+            HostProbe::Adb => crate::adb::reboot_edl(),
+            HostProbe::Fastboot => crate::fastboot::reboot_edl(),
+        };
+        self.probe_at = None;
+        match result {
             Ok(msg) => self.push_log(LogLevel::Success, msg),
             Err(err) => self.push_log(
                 LogLevel::Error,
@@ -762,21 +882,17 @@ impl App {
         let rect = ctx.screen_rect();
         let painter = ctx.layer_painter(LayerId::background());
 
-        // Solid fallback so the window never flashes white.
-        painter.rect_filled(rect, 0, Color32::from_rgb(9, 9, 15));
+        // 渐变底色（浅色主题靠它，深色主题是照片的兜底）
+        theme::paint_backdrop(&painter, rect);
 
-        if let Some(texture) = &self.backdrop {
+        if theme::current().photo_backdrop && let Some(texture) = &self.backdrop {
             let size = texture.size_vec2();
             let uv = cover_uv(rect.size(), size);
             painter.image(texture.id(), rect, uv, Color32::WHITE);
         }
 
-        // Subtle vertical shade so text at the top stays readable.
-        painter.rect_filled(
-            rect,
-            0,
-            Color32::from_rgba_unmultiplied(6, 6, 10, 40),
-        );
+        // 顶部压暗，保证标题文字可读
+        theme::paint_top_shade(&painter, rect);
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -803,7 +919,7 @@ impl App {
             ui.label(
                 egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                     .size(11.0)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
             ui.add_space(6.0);
             device_mini_card(ui, &self.device);
@@ -823,8 +939,8 @@ fn brand(ui: &mut Ui) {
         );
         // Crescent mark.
         let c = rect.center();
-        painter.circle_filled(c, 8.5, theme::ACCENT_HI);
-        painter.circle_filled(c + vec2(4.0, -3.0), 7.0, Color32::from_rgb(12, 12, 20));
+        painter.circle_filled(c, 8.5, theme::accent_hi());
+        painter.circle_filled(c + vec2(4.0, -3.0), 7.0, theme::panel());
 
         ui.add_space(10.0);
         ui.vertical(|ui| {
@@ -832,12 +948,12 @@ fn brand(ui: &mut Ui) {
                 egui::RichText::new("ANTUMBRA")
                     .size(15.0)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
             );
             ui.label(
                 egui::RichText::new("STUDIO")
                     .size(10.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
         });
     });
@@ -852,7 +968,7 @@ fn device_mini_card(ui: &mut Ui, device: &DeviceState) {
     painter.rect(
         rect,
         egui::CornerRadius::same(12),
-        Color32::from_rgba_unmultiplied(16, 16, 26, 210),
+        theme::surface(),
         theme::border(),
         egui::StrokeKind::Inside,
     );
@@ -865,7 +981,7 @@ fn device_mini_card(ui: &mut Ui, device: &DeviceState) {
         egui::Align2::LEFT_CENTER,
         device.status.label(),
         egui::FontId::proportional(12.5),
-        theme::TEXT,
+        theme::text(),
     );
 
     painter.text(
@@ -873,7 +989,7 @@ fn device_mini_card(ui: &mut Ui, device: &DeviceState) {
         egui::Align2::LEFT_CENTER,
         device.short_hint(),
         egui::FontId::proportional(11.0),
-        theme::TEXT_MUTED,
+        theme::text_muted(),
     );
 }
 
@@ -986,7 +1102,7 @@ impl App {
             .show(ctx, |ui| {
                 let (rect, _) =
                     ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());
-                ui.painter().rect_filled(rect, 0, Color32::from_black_alpha(150));
+                ui.painter().rect_filled(rect, 0, theme::scrim());
             });
 
         let mut confirm: Option<Vec<String>> = None;
@@ -997,7 +1113,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
             .show(ctx, |ui| {
                 egui::Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(22, 22, 34, 248))
+                    .fill(theme::surface())
                     .stroke(theme::border())
                     .corner_radius(egui::CornerRadius::same(18))
                     .inner_margin(Margin::same(22))
@@ -1005,7 +1121,7 @@ impl App {
                         offset: [0, 18],
                         blur: 48,
                         spread: 0,
-                        color: Color32::from_black_alpha(120),
+                        color: theme::shadow(),
                     })
                     .show(ui, |ui| {
                         ui.set_width(440.0);
@@ -1014,13 +1130,13 @@ impl App {
                             egui::RichText::new("选择分区")
                                 .size(17.0)
                                 .strong()
-                                .color(theme::TEXT),
+                                .color(theme::text()),
                         );
                         ui.add_space(4.0);
                         ui.label(
                             egui::RichText::new("勾选需要操作的分区，可使用搜索过滤。")
                                 .size(12.0)
-                                .color(theme::TEXT_MUTED),
+                                .color(theme::text_muted()),
                         );
                         ui.add_space(12.0);
 
@@ -1073,7 +1189,7 @@ impl App {
                             ui.label(
                                 egui::RichText::new(format!("已选择 {} 个", picked.len()))
                                     .size(12.0)
-                                    .color(theme::TEXT_DIM),
+                                    .color(theme::text_dim()),
                             );
 
                             ui.with_layout(
@@ -1086,7 +1202,7 @@ impl App {
                                             egui::Button::new(
                                                 egui::RichText::new("确认").size(13.0),
                                             )
-                                            .fill(theme::ACCENT)
+                                            .fill(theme::accent())
                                             .corner_radius(egui::CornerRadius::same(9)),
                                         )
                                         .clicked()
@@ -1134,6 +1250,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.poll_probe();
         self.poll_picks();
         self.poll_external();
         self.poll_worker();
@@ -1151,7 +1268,7 @@ impl eframe::App for App {
             .resizable(false)
             .frame(
                 egui::Frame::new()
-                    .fill(Color32::from_rgba_unmultiplied(9, 9, 15, 150))
+                    .fill(theme::sidebar())
                     .inner_margin(Margin::symmetric(14, 16)),
             )
             .show(ctx, |ui| {

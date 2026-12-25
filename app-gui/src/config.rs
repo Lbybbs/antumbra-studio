@@ -20,6 +20,9 @@ pub struct GuiConfig {
     /// Optional path to an external `antumbra` binary used as a backend.
     #[serde(default)]
     pub exe: Option<PathBuf>,
+    /// 界面主题（见 `theme::ThemeId::slug`）。
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
 impl GuiConfig {

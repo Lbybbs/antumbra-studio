@@ -29,7 +29,7 @@ impl App {
                     feature_header(
                         ui,
                         Icon::Download,
-                        theme::INFO,
+                        theme::info(),
                         "读取分区",
                         "勾选需要导出的分区并选择输出目录，每个分区会保存为 <分区名>.bin。",
                     );
@@ -49,7 +49,7 @@ impl App {
                     feature_header(
                         ui,
                         Icon::Backup,
-                        theme::SUCCESS,
+                        theme::success(),
                         "备份全部分区",
                         "把除 userdata 外的全部卷导出到指定目录，适合升级前做完整快照。",
                     );
@@ -75,7 +75,7 @@ impl App {
                     feature_header(
                         ui,
                         Icon::Chip,
-                        theme::WARNING,
+                        theme::warning(),
                         "RPMB 数据",
                         "RPMB 保存着设备密钥与回放保护数据。读写前请确认容量与来源可靠。",
                     );
@@ -135,5 +135,5 @@ impl App {
 
 #[allow(dead_code)]
 fn tone_hint() -> Color32 {
-    theme::INFO
+    theme::info()
 }

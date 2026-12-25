@@ -21,7 +21,7 @@ impl App {
                 ui.label(
                     RichText::new(format!("共 {} 条记录", self.log.len()))
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if widgets::button(ui, "清空", Some(crate::icons::Icon::Trash), ButtonKind::Subtle)

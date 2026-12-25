@@ -53,7 +53,7 @@ impl App {
                     RichText::new(format!("分区表 · {} 个", self.device.partitions.len()))
                         .size(14.0)
                         .strong()
-                        .color(theme::TEXT),
+                        .color(theme::text()),
                 );
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -114,7 +114,7 @@ fn partition_header(ui: &mut Ui) {
             Align2::LEFT_CENTER,
             text,
             FontId::proportional(11.5),
-            theme::TEXT_MUTED,
+            theme::text_muted(),
         );
     }
 }
@@ -125,10 +125,10 @@ fn partition_row(ui: &mut Ui, index: usize, item: &PartitionRow) {
     let painter = ui.painter();
 
     if index % 2 == 1 {
-        painter.rect_filled(rect, CornerRadius::same(6), theme::STRIPE);
+        painter.rect_filled(rect, CornerRadius::same(6), theme::stripe());
     }
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(6), theme::RAISED);
+        painter.rect_filled(rect, CornerRadius::same(6), theme::raised());
     }
 
     let name_x = rect.left() + 10.0;
@@ -140,20 +140,20 @@ fn partition_row(ui: &mut Ui, index: usize, item: &PartitionRow) {
         Align2::LEFT_CENTER,
         &item.name,
         FontId::proportional(13.0),
-        theme::TEXT,
+        theme::text(),
     );
     painter.text(
         pos2(size_x, rect.center().y),
         Align2::LEFT_CENTER,
         human_bytes::human_bytes(item.size as f64),
         FontId::proportional(12.0),
-        theme::TEXT_DIM,
+        theme::text_dim(),
     );
     painter.text(
         pos2(addr_x, rect.center().y),
         Align2::LEFT_CENTER,
         format!("0x{:08X}", item.address),
         FontId::monospace(11.5),
-        theme::TEXT_MUTED,
+        theme::text_muted(),
     );
 }

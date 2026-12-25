@@ -8,6 +8,7 @@ mod app;
 mod config;
 mod device;
 mod external;
+mod fastboot;
 mod icons;
 mod pages;
 mod theme;

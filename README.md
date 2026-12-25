@@ -28,6 +28,7 @@
 ## ✨ 特性
 
 - **Antumbra Studio** 图形界面：概览、刷机、分区、备份与还原、Bootloader、运行日志、设置、关于
+- **4 套配色**：Penumbra 深色 / 浅色、Claude 浅色 / 深色，设置里一键切换并记住
 - 同时支持 **V5（XFlash）** 与 **V6（XML）** 两代 DA 协议
 - 分区读写 / 擦除 / 刷机、scatter 线刷、全量备份与还原
 - **天玑 9500（MT6993）救砖**：自动进 Preloader、DA SLA 溢出绕过（CVE-2026-68600）
@@ -62,22 +63,38 @@ cargo run -p antumbra -- --tui
 - **Windows**：BROM / Preloader 需要 WinUSB 驱动（Zadig），或安装 MediaTek 官方 VCOM 驱动走串口后端。
 - **macOS / Linux**：确保当前用户有 USB 访问权限。
 
+## 🎨 主题
+
+**设置 → 外观** 里可以实时切换，选择会写进配置文件，下次启动直接生效。
+
+| Penumbra 浅色 | Claude 浅色 | Claude 深色 |
+|---|---|---|
+| ![](./docs/content/assets/theme-penumbra-light.jpg) | ![](./docs/content/assets/theme-claude-light.jpg) | ![](./docs/content/assets/theme-claude-dark.jpg) |
+
+默认的 Penumbra 深色（玻璃拟态 + 背景照片）保持不变；浅色两套用纯色纵向渐变打底，
+不需要额外素材。所有颜色都收在 `app-gui/src/theme.rs` 的 `Palette` 里，加一套新主题只要再写一个常量。
+
+<p align="center">
+  <img src="./docs/content/assets/theme-picker.jpg" alt="主题选择器" width="820">
+</p>
+
 ## 🛠 天玑 9500（MT6993）救砖
 
-### 自动进 Preloader
+### 进入 EDL（BROM / Preloader）
 
 很多天玑机型按音量键会落到 **fastboot**（PID `0x201C`）而不是 BROM / Preloader，
 所以「设备列表里看不到手机」通常是这个原因。
 
-「概览」页的 **自动进 Preloader** 按钮会先开始轮询端口，再用 `adb shell su -c 'reboot edl'` 触发重启——
+**手机开不了机（典型救砖场景）**：关机 → 按住音量上 / 音量下 → 插线，
+然后在概览页选好 DA、点「进入 DA 模式」。
+
+**手机还能开机**：插上线后概览页会自己认出设备（`adb` 或 `fastboot`），
+这时才出现一行小字「检测到已开机的设备 → 重启到 EDL」——
+点了会先开始轮询端口，再用 `adb shell su -c 'reboot edl'`（或 `fastboot oem edl`）把设备踢进去。
 Preloader 端口只出现一两秒，程序以 50ms 间隔轮询，正常都能抓到。
 
-1. 选好 **DA 文件**（这台机器需要专用 DA，通用 DA 会被 `DAA_SIG_VERIFY_FAILED (0x7024)` 拒绝）
-2. 需要时再选 **Preloader** / **Auth** 文件
-3. 点「自动进 Preloader」
-
-前置条件：手机已开机、USB 调试已开启、已 root（`su` 可用）。
-如果 adb 触发失败，可手动：关机 → 按住音量上 / 音量下 → 插线，再点「进入 DA 模式」。
+前置条件：adb 需要 USB 调试 + root（`su`）；fastboot 需要 bootloader 已解锁。
+两个都不可用时，回到上面的手动方式。
 
 ### DA SLA 绕过（CVE-2026-68600）
 

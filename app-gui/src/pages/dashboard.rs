@@ -67,14 +67,14 @@ impl App {
                     })
                     .size(15.0)
                     .strong()
-                    .color(theme::TEXT),
+                    .color(theme::text()),
                 );
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (label, color) = match self.device.status {
-                        ConnStatus::Disconnected => ("待机", theme::TEXT_MUTED),
-                        ConnStatus::Connecting => ("握手", theme::WARNING),
-                        ConnStatus::Connected(kind) => (kind.label(), theme::SUCCESS),
+                        ConnStatus::Disconnected => ("待机", theme::text_muted()),
+                        ConnStatus::Connecting => ("握手", theme::warning()),
+                        ConnStatus::Connected(kind) => (kind.label(), theme::success()),
                     };
                     widgets::pill(ui, label, color);
                 });
@@ -86,19 +86,19 @@ impl App {
                 ui.label(
                     RichText::new(format!("{} · 硬件代号 0x{:X}", info.chip, info.hw_code))
                         .size(13.0)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 );
             } else {
                 ui.label(
                     RichText::new("将设备置于 BROM 或 Preloader 模式后接入 USB 数据线。")
                         .size(13.0)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 );
                 ui.add_space(3.0);
                 ui.label(
-                    RichText::new("选择 DA 文件是进入下载模式的必要条件。")
+                    RichText::new("开不了机：关机 → 按住音量键 → 插线；能开机：插上后会自动认出设备。")
                         .size(12.0)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
             }
 
@@ -131,16 +131,29 @@ impl App {
                         self.external_connect();
                     }
 
-                    if widgets::button(ui, "自动进 Preloader", Some(Icon::Refresh), ButtonKind::Primary)
-                        .on_hover_text(
-                            "用 adb 触发 reboot edl，并自动等待 Preloader 端口。\n                             需要：手机已开机 + USB 调试已开启 + 已 root（su）。",
-                        )
-                        .clicked()
-                    {
-                        self.auto_enter_preloader();
-                    }
                 }
             });
+
+            // 只有系统里真的看得到设备时才出现：避免黑砖用户以为必须先开机
+            if !session_active && let Some(way) = self.probe {
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "检测到已开机的设备（{}），可以直接重启进 EDL。",
+                            way.label()
+                        ))
+                        .size(11.5)
+                        .color(theme::text_muted()),
+                    );
+                    if widgets::button(ui, "重启到 EDL", Some(Icon::Refresh), ButtonKind::Ghost)
+                        .on_hover_text(way.hint())
+                        .clicked()
+                    {
+                        self.auto_enter_preloader(way);
+                    }
+                });
+            }
 
             if let Some(progress) = &self.device.progress {
                 ui.add_space(14.0);
@@ -151,9 +164,9 @@ impl App {
             widgets::divider(ui);
             ui.add_space(10.0);
 
-            file_row(ui, "DA", &self.device.da_path, theme::ACCENT);
-            file_row(ui, "Preloader", &self.device.preloader_path, theme::INFO);
-            file_row(ui, "Auth", &self.device.auth_path, theme::WARNING);
+            file_row(ui, "DA", &self.device.da_path, theme::accent());
+            file_row(ui, "Preloader", &self.device.preloader_path, theme::info());
+            file_row(ui, "Auth", &self.device.auth_path, theme::warning());
         });
     }
 
@@ -169,7 +182,7 @@ impl App {
                 "分区数量",
                 &format!("{}", self.device.partition_count()),
                 "个",
-                theme::ACCENT,
+                theme::accent(),
             );
             ui.add_space(gap);
             stat_card(
@@ -182,14 +195,14 @@ impl App {
                     .capacity()
                     .map_or_else(|| "--".to_string(), |b| human_bytes::human_bytes(b as f64)),
                 "",
-                theme::INFO,
+                theme::info(),
             );
             ui.add_space(gap);
 
             let (secure_label, secure_color) = match &self.device.info {
-                Some(info) if info.secure_boot => ("已开启", theme::SUCCESS),
-                Some(_) => ("已关闭", theme::WARNING),
-                None => ("--", theme::TEXT_MUTED),
+                Some(info) if info.secure_boot => ("已开启", theme::success()),
+                Some(_) => ("已关闭", theme::warning()),
+                None => ("--", theme::text_muted()),
             };
 
             stat_card(
@@ -246,7 +259,7 @@ impl App {
                 ui.label(
                     RichText::new("暂无记录")
                         .size(12.5)
-                        .color(theme::TEXT_MUTED),
+                        .color(theme::text_muted()),
                 );
                 return;
             }
@@ -266,7 +279,7 @@ fn progress_block(ui: &mut egui::Ui, progress: &crate::device::Progress) {
         ui.label(
             RichText::new(progress.label.clone())
                 .size(12.0)
-                .color(theme::TEXT_DIM),
+                .color(theme::text_dim()),
         );
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -277,7 +290,7 @@ fn progress_block(ui: &mut egui::Ui, progress: &crate::device::Progress) {
                     human_bytes::human_bytes(progress.total as f64)
                 ))
                 .size(11.5)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
             );
         });
     });
@@ -289,15 +302,15 @@ fn progress_block(ui: &mut egui::Ui, progress: &crate::device::Progress) {
         egui::Sense::hover(),
     );
     let painter = ui.painter();
-    painter.rect_filled(rect, egui::CornerRadius::same(4), theme::RAISED);
+    painter.rect_filled(rect, egui::CornerRadius::same(4), theme::raised());
     let filled = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width() * ratio, rect.height()));
-    painter.rect_filled(filled, egui::CornerRadius::same(4), theme::ACCENT);
+    painter.rect_filled(filled, egui::CornerRadius::same(4), theme::accent());
 
     ui.add_space(4.0);
     ui.label(
         RichText::new(format!("{:.0}%", ratio * 100.0))
             .size(11.0)
-            .color(theme::ACCENT_HI),
+            .color(theme::accent_hi()),
     );
 }
 
@@ -323,7 +336,7 @@ fn stat_card(
     );
 
     let icon_center = pos2(rect.left() + 28.0, rect.top() + 26.0);
-    painter.circle_filled(icon_center, 15.0, theme::blend(theme::PANEL, tone, 0.18));
+    painter.circle_filled(icon_center, 15.0, theme::blend(theme::panel(), tone, 0.18));
     icons::paint(
         painter,
         Rect::from_center_size(icon_center, egui::Vec2::splat(16.0)),
@@ -336,13 +349,13 @@ fn stat_card(
         Align2::LEFT_TOP,
         value,
         FontId::proportional(23.0),
-        theme::TEXT,
+        theme::text(),
     );
 
     if !suffix.is_empty() {
         let vw = ui
             .painter()
-            .layout_no_wrap(value.to_owned(), FontId::proportional(23.0), theme::TEXT)
+            .layout_no_wrap(value.to_owned(), FontId::proportional(23.0), theme::text())
             .size()
             .x;
         painter.text(
@@ -350,7 +363,7 @@ fn stat_card(
             Align2::LEFT_TOP,
             suffix,
             FontId::proportional(12.0),
-            theme::TEXT_MUTED,
+            theme::text_muted(),
         );
     }
 
@@ -359,7 +372,7 @@ fn stat_card(
         Align2::LEFT_TOP,
         label,
         FontId::proportional(12.0),
-        theme::TEXT_MUTED,
+        theme::text_muted(),
     );
 }
 
@@ -367,7 +380,7 @@ fn file_row(ui: &mut egui::Ui, label: &str, path: &Option<std::path::PathBuf>, t
     let name = DeviceState::file_name(path);
     let (color, text) = match &name {
         Some(name) => (tone, name.clone()),
-        None => (theme::TEXT_MUTED, "未选择".to_string()),
+        None => (theme::text_muted(), "未选择".to_string()),
     };
 
     ui.horizontal(|ui| {
@@ -377,7 +390,7 @@ fn file_row(ui: &mut egui::Ui, label: &str, path: &Option<std::path::PathBuf>, t
         ui.label(
             RichText::new(label)
                 .size(12.0)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         );
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -385,7 +398,7 @@ fn file_row(ui: &mut egui::Ui, label: &str, path: &Option<std::path::PathBuf>, t
                 egui::Label::new(
                     RichText::new(text)
                         .size(12.5)
-                        .color(if name.is_some() { theme::TEXT } else { theme::TEXT_MUTED }),
+                        .color(if name.is_some() { theme::text() } else { theme::text_muted() }),
                 )
                 .truncate(),
             );
@@ -400,7 +413,7 @@ fn action_row(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> Res
     let painter = ui.painter();
 
     if response.hovered() {
-        painter.rect_filled(rect, CornerRadius::same(11), theme::RAISED);
+        painter.rect_filled(rect, CornerRadius::same(11), theme::raised());
     }
 
     let icon_center = pos2(rect.left() + 24.0, rect.center().y);
@@ -409,7 +422,7 @@ fn action_row(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> Res
         painter,
         Rect::from_center_size(icon_center, egui::Vec2::splat(15.0)),
         icon,
-        theme::ACCENT_HI,
+        theme::accent_hi(),
     );
 
     painter.text(
@@ -417,21 +430,21 @@ fn action_row(ui: &mut egui::Ui, icon: Icon, title: &str, subtitle: &str) -> Res
         Align2::LEFT_CENTER,
         title,
         FontId::proportional(13.5),
-        theme::TEXT,
+        theme::text(),
     );
     painter.text(
         pos2(rect.left() + 46.0, rect.center().y + 9.0),
         Align2::LEFT_CENTER,
         subtitle,
         FontId::proportional(11.5),
-        theme::TEXT_MUTED,
+        theme::text_muted(),
     );
 
     icons::paint(
         painter,
         Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), egui::Vec2::splat(12.0)),
         Icon::ChevronRight,
-        if response.hovered() { theme::TEXT_DIM } else { theme::TEXT_MUTED },
+        if response.hovered() { theme::text_dim() } else { theme::text_muted() },
     );
 
     response
@@ -443,7 +456,7 @@ pub(crate) fn log_row(ui: &mut egui::Ui, time: &str, level: LogLevel, text: &str
             RichText::new(time)
                 .monospace()
                 .size(11.0)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
         );
         widgets::dot(ui, level.color(), 3.0);
         ui.add_space(2.0);
@@ -451,7 +464,7 @@ pub(crate) fn log_row(ui: &mut egui::Ui, time: &str, level: LogLevel, text: &str
             egui::Label::new(
                 RichText::new(format!("[{}] {}", level.label(), text))
                     .size(12.0)
-                    .color(theme::TEXT_DIM),
+                    .color(theme::text_dim()),
             )
             .truncate(),
         );

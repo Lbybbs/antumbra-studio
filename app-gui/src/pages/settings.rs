@@ -81,9 +81,9 @@ impl App {
     ) {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
-                ui.label(RichText::new(title).size(13.5).color(theme::TEXT));
+                ui.label(RichText::new(title).size(13.5).color(theme::text()));
                 ui.add_space(2.0);
-                ui.label(RichText::new(hint).size(11.5).color(theme::TEXT_MUTED));
+                ui.label(RichText::new(hint).size(11.5).color(theme::text_muted()));
                 ui.add_space(3.0);
 
                 let name = DeviceState::file_name(path).unwrap_or_else(|| "未选择".to_string());
@@ -92,7 +92,7 @@ impl App {
                         RichText::new(name)
                             .monospace()
                             .size(11.5)
-                            .color(if path.is_some() { theme::SUCCESS } else { theme::TEXT_MUTED }),
+                            .color(if path.is_some() { theme::success() } else { theme::text_muted() }),
                     )
                     .truncate(),
                 );
@@ -121,7 +121,7 @@ impl App {
                     "指定后，刷机动作会交给 Antumbra 可执行文件执行，界面只负责参数与输出。",
                 )
                 .size(11.5)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
             );
             ui.add_space(8.0);
 
@@ -134,7 +134,7 @@ impl App {
                 )
                 .monospace()
                 .size(11.0)
-                .color(if exe.is_some() { theme::SUCCESS } else { theme::TEXT_MUTED }),
+                .color(if exe.is_some() { theme::success() } else { theme::text_muted() }),
             );
 
             ui.add_space(10.0);
@@ -163,50 +163,157 @@ impl App {
 
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("主题").size(13.5).color(theme::TEXT));
+                    ui.label(RichText::new("主题").size(13.5).color(theme::text()));
                     ui.add_space(2.0);
                     ui.label(
-                        RichText::new("深色 · Penumbra（当前唯一配色）")
-                            .size(11.5)
-                            .color(theme::TEXT_MUTED),
+                        RichText::new(format!(
+                            "{} · {}",
+                            theme::current_id().label(),
+                            theme::current_id().hint()
+                        ))
+                        .size(11.5)
+                        .color(theme::text_muted()),
                     );
                 });
             });
 
-            ui.add_space(10.0);
+            ui.add_space(12.0);
 
+            let mut picked = None;
+            let gap = 10.0;
             let avail = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(avail, 46.0), egui::Sense::hover());
-            ui.painter().rect(
-                rect,
-                egui::CornerRadius::same(10),
-                theme::RAISED,
-                theme::border(),
-                egui::StrokeKind::Inside,
-            );
+            let tile = ((avail - gap * 3.0) / 4.0).floor().max(104.0);
+
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for id in theme::ThemeId::ALL {
+                    let (rect, response) =
+                        ui.allocate_exact_size(egui::vec2(tile, 96.0), egui::Sense::click());
+                    let p = theme::palette_of(id);
+                    let selected = self.theme == id;
+                    let stroke = if selected {
+                        egui::Stroke::new(2.0_f32, theme::accent())
+                    } else {
+                        theme::border()
+                    };
+
+                    let painter = ui.painter();
+                    painter.rect(
+                        rect,
+                        egui::CornerRadius::same(12),
+                        p.panel,
+                        stroke,
+                        egui::StrokeKind::Inside,
+                    );
+
+                    // 上半截是迷你窗口预览，下半截放名字
+                    let preview_h = 58.0;
+                    let preview = egui::Rect::from_min_size(
+                        rect.min,
+                        egui::vec2(rect.width(), preview_h),
+                    );
+                    painter.rect_filled(
+                        preview,
+                        egui::CornerRadius { nw: 12, ne: 12, sw: 0, se: 0 },
+                        p.backdrop_top,
+                    );
+
+                    let strip = theme::blend(
+                        p.backdrop_top,
+                        p.text,
+                        if p.is_light { 0.06 } else { 0.10 },
+                    );
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(
+                            preview.min + egui::vec2(6.0, 7.0),
+                            egui::vec2(16.0, preview_h - 14.0),
+                        ),
+                        egui::CornerRadius::same(4),
+                        strip,
+                    );
+
+                    let card = egui::Rect::from_min_size(
+                        preview.min + egui::vec2(28.0, 9.0),
+                        egui::vec2(preview.width() - 36.0, 26.0),
+                    );
+                    painter.rect(
+                        card,
+                        egui::CornerRadius::same(5),
+                        p.surface,
+                        egui::Stroke::new(1.0_f32, p.hairline),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.circle_filled(card.left_top() + egui::vec2(9.0, 8.0), 2.8, p.accent);
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(
+                            card.left_top() + egui::vec2(16.0, 6.0),
+                            egui::vec2((card.width() - 26.0).max(8.0), 3.5),
+                        ),
+                        egui::CornerRadius::same(2),
+                        theme::with_alpha(p.text, 150),
+                    );
+                    painter.rect_filled(
+                        egui::Rect::from_min_size(
+                            card.left_top() + egui::vec2(16.0, 14.0),
+                            egui::vec2((card.width() - 26.0).max(8.0) * 0.55, 3.0),
+                        ),
+                        egui::CornerRadius::same(2),
+                        theme::with_alpha(p.text_muted, 140),
+                    );
+
+                    painter.text(
+                        egui::pos2(rect.left() + 9.0, preview.bottom() + 7.0),
+                        egui::Align2::LEFT_TOP,
+                        id.label(),
+                        egui::FontId::proportional(11.0),
+                        p.text,
+                    );
+                    painter.text(
+                        egui::pos2(rect.left() + 9.0, preview.bottom() + 22.0),
+                        egui::Align2::LEFT_TOP,
+                        id.hint(),
+                        egui::FontId::proportional(9.0),
+                        p.text_muted,
+                    );
+
+                    if response.clicked() {
+                        picked = Some(id);
+                    }
+                    if response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                }
+            });
+
+            if let Some(id) = picked {
+                self.set_theme(ui.ctx(), id);
+            }
+
+            ui.add_space(10.0);
+            widgets::divider(ui);
+            ui.add_space(8.0);
 
             let colors = [
-                (theme::ACCENT, "强调"),
-                (theme::SUCCESS, "成功"),
-                (theme::WARNING, "警告"),
-                (theme::DANGER, "危险"),
-                (theme::INFO, "信息"),
+                (theme::accent(), "强调"),
+                (theme::success(), "成功"),
+                (theme::warning(), "警告"),
+                (theme::danger(), "危险"),
+                (theme::info(), "信息"),
             ];
 
+            let avail = ui.available_width();
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(avail, 34.0), egui::Sense::hover());
             let step = (rect.width() - 24.0) / colors.len() as f32;
             for (index, (color, label)) in colors.into_iter().enumerate() {
                 let x = rect.left() + 14.0 + step * index as f32;
-                ui.painter().circle_filled(
-                    egui::pos2(x + 5.0, rect.center().y),
-                    5.5,
-                    color,
-                );
+                ui.painter()
+                    .circle_filled(egui::pos2(x + 5.0, rect.center().y), 5.5, color);
                 ui.painter().text(
                     egui::pos2(x + 14.0, rect.center().y),
                     egui::Align2::LEFT_CENTER,
                     label,
                     egui::FontId::proportional(11.0),
-                    theme::TEXT_MUTED,
+                    theme::text_muted(),
                 );
             }
         });
@@ -229,7 +336,7 @@ impl App {
                     "界面参考现代桌面工具箱的视觉语言，功能基于 Penumbra 的 MediaTek 下载协议实现。",
                 )
                 .size(11.5)
-                .color(theme::TEXT_MUTED),
+                .color(theme::text_muted()),
             );
         });
     }
@@ -248,7 +355,7 @@ impl App {
             ui.label(
                 RichText::new("配置文件目录")
                     .size(11.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
             ui.add_space(3.0);
             ui.add(
@@ -256,7 +363,7 @@ impl App {
                     RichText::new(path)
                         .monospace()
                         .size(11.0)
-                        .color(theme::TEXT_DIM),
+                        .color(theme::text_dim()),
                 )
                 .truncate(),
             );
@@ -265,7 +372,7 @@ impl App {
             ui.label(
                 RichText::new("文件路径会随会话保存，下次启动自动恢复。")
                     .size(11.5)
-                    .color(theme::TEXT_MUTED),
+                    .color(theme::text_muted()),
             );
         });
     }
