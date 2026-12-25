@@ -43,6 +43,8 @@ pub struct App {
     pub builtin_profile: &'static builtin::Profile,
     /// 当前 adb / fastboot 里看得到的设备，用来决定要不要给「重启到 EDL」入口。
     pub probe: Option<HostProbe>,
+    /// 概览页「救砖步骤」展开状态（不持久化）。
+    pub help_open: bool,
     probe_rx: Option<Receiver<Option<HostProbe>>>,
     probe_at: Option<Instant>,
     pub pick_rx: Option<Receiver<(PickKind, Option<PathBuf>)>>,
@@ -200,6 +202,7 @@ impl App {
             da_mode,
             builtin_profile,
             probe: None,
+            help_open: std::env::var("ANTUMBRA_GUI_HELP").as_deref() == Ok("1"),
             probe_rx: None,
             probe_at: None,
             pick_rx: None,

@@ -81,6 +81,9 @@ impl App {
                 });
             });
 
+            let session_active =
+                self.device.status != ConnStatus::Disconnected || self.external_busy();
+
             ui.add_space(12.0);
 
             // 内置方案 / 自定义配置：二选一，没选中的灰着但可以点回来
@@ -158,10 +161,13 @@ impl App {
                 );
             }
 
-            ui.add_space(14.0);
+            // 什么都没认到的时候，给一条「怎么救砖」的入口
+            if self.device.info.is_none() && !session_active && self.probe.is_none() {
+                ui.add_space(6.0);
+                brick_help(ui, &mut self.help_open);
+            }
 
-            let session_active =
-                self.device.status != ConnStatus::Disconnected || self.external_busy();
+            ui.add_space(14.0);
 
             ui.horizontal(|ui| {
                 if session_active {
@@ -450,6 +456,113 @@ fn stat_card(
         FontId::proportional(12.0),
         theme::text_muted(),
     );
+}
+
+
+/// 空状态里的救砖指引：默认收起，点开才展开，免得把页面撑满。
+fn brick_help(ui: &mut egui::Ui, open: &mut bool) {
+    let label = if *open { "收起救砖步骤" } else { "找不到设备？展开救砖步骤" };
+    let font = egui::FontId::proportional(12.0);
+    let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::text_muted());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(galley.size().x + 26.0, 24.0),
+        egui::Sense::click(),
+    );
+
+    let color = if response.hovered() { theme::text() } else { theme::text_muted() };
+    let painter = ui.painter();
+    let dot = rect.left_center() + egui::vec2(7.0, 0.0);
+    painter.circle_filled(dot, 6.5, theme::with_alpha(theme::info(), 60));
+    painter.text(
+        dot,
+        egui::Align2::CENTER_CENTER,
+        "?",
+        egui::FontId::proportional(9.5),
+        theme::info(),
+    );
+    painter.text(
+        rect.left_center() + egui::vec2(19.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        label,
+        font,
+        color,
+    );
+
+    if response.clicked() {
+        *open = !*open;
+    }
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    if !*open {
+        return;
+    }
+
+    ui.add_space(6.0);
+    egui::Frame::new()
+        .fill(theme::current().surface_sunken)
+        .stroke(theme::border())
+        .corner_radius(egui::CornerRadius::same(10))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            brick_step(
+                ui,
+                "1",
+                "先关机",
+                "能拔电池就等 10 秒，让残余电量放掉。",
+            );
+            brick_step(
+                ui,
+                "2",
+                "按住音量键别松",
+                "多数天玑是音量 +，少数是音量 -，也可以两个一起按住。",
+            );
+            brick_step(
+                ui,
+                "3",
+                "保持按住，插上 USB",
+                "电脑认出 MTK 端口后松手，再回到上面点「进入 DA 模式」。",
+            );
+            brick_step(
+                ui,
+                "4",
+                "对一下端口号",
+                "BROM 0x0003 / Preloader 0x2000 才对；如果是 0x201C，那是 fastboot，不是下载模式。",
+            );
+
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(
+                    "Windows 需要 WinUSB（Zadig）或 MTK VCOM 驱动；Linux 记得把用户加进 dialout。\
+                     还是不行就换根线、换个口，确认不是没电。",
+                )
+                .size(11.0)
+                .color(theme::text_muted()),
+            );
+        });
+}
+
+fn brick_step(ui: &mut egui::Ui, num: &str, title: &str, body: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+        ui.painter()
+            .circle_filled(rect.center(), 9.0, theme::accent_soft(90));
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            num,
+            egui::FontId::proportional(10.5),
+            theme::accent(),
+        );
+
+        ui.vertical(|ui| {
+            ui.label(RichText::new(title).size(12.0).color(theme::text()));
+            ui.label(RichText::new(body).size(11.0).color(theme::text_muted()));
+        });
+    });
+    ui.add_space(4.0);
 }
 
 fn name_of(path: &std::path::Path) -> Option<String> {

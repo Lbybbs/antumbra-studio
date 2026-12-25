@@ -111,6 +111,13 @@ Preloader 端口只出现一两秒，程序以 50ms 间隔轮询，正常都能�
 前置条件：adb 需要 USB 调试 + root（`su`）；fastboot 需要 bootloader 已解锁。
 两个都不可用时，回到上面的手动方式。
 
+什么都没认到的时候，概览页会多一行「**找不到设备？展开救砖步骤**」，
+点开就是逐步指引（关机 → 按住音量键 → 插线 → 对端口号），不用翻文档：
+
+<p align="center">
+  <img src="./docs/content/assets/gui-rescue-help.jpg" alt="救砖步骤" width="820">
+</p>
+
 ### DA SLA 绕过（CVE-2026-68600）
 
 天玑 9500 的 DA 要求 DA SLA 签名，而内置 keyring 里没有对应的 key（`No signer available for DA SLA`）。
