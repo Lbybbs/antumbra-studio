@@ -203,7 +203,7 @@ impl DeviceAction for ReadPartition {
             let reporter = reporter.clone();
 
             dev.read_partition(&partition.name, &mut writer, move |written, _total| {
-                reporter.update(bytes_done + written, Some(format!("正在读取「{name}」…")));
+                reporter.update(bytes_done + written, Some(format!("正在读取分区 {name}…")));
             })?;
 
             bytes_done += partition.size;
@@ -232,7 +232,7 @@ impl DeviceAction for WritePartition {
         // write.
         let mut to_write: Vec<(Partition, PathBuf, u64)> = Vec::with_capacity(partitions.len());
         for partition in partitions {
-            let title = format!("为分区「{}」选择镜像", partition.name);
+            let title = format!("为分区 {name} 选择镜像文件", name = partition.name);
             let Some(path) = io.ask_file(title, false, None) else { return Ok(false) };
 
             let size = DeviceIo::get_image_size(&path, &partition)?;
@@ -252,7 +252,7 @@ impl DeviceAction for WritePartition {
             let reporter = reporter.clone();
 
             dev.write_partition(&partition.name, *size, &mut reader, move |written, _total| {
-                reporter.update(bytes_done + written, Some(format!("正在写入「{name}」…")));
+                reporter.update(bytes_done + written, Some(format!("正在写入分区 {name}…")));
             })?;
 
             bytes_done += size;
@@ -288,7 +288,7 @@ impl DeviceAction for ErasePartition {
             let reporter = reporter.clone();
 
             dev.erase_partition(&partition.name, move |written, _total| {
-                reporter.update(bytes_done + written, Some(format!("正在擦除「{name}」…")));
+                reporter.update(bytes_done + written, Some(format!("正在擦除分区 {name}…")));
             })?;
 
             bytes_done += partition.size;
@@ -330,7 +330,7 @@ impl DeviceAction for DumpAllPartitions {
             let reporter = reporter.clone();
 
             dev.read_partition(&partition.name, &mut writer, move |written, _total| {
-                reporter.update(bytes_done + written, Some(format!("正在备份「{name}」…")));
+                reporter.update(bytes_done + written, Some(format!("正在备份分区 {name}…")));
             })?;
 
             bytes_done += partition.size;
@@ -355,7 +355,7 @@ impl DeviceAction for WriteAllPartitions {
     fn run(&self, dev: &mut Device<'_, PortType>, io: &DeviceIo<'_>) -> anyhow::Result<bool> {
         let partitions = dev.partitions();
 
-        let Some(input_dir) = io.ask_file("选择备份输入目录", true, None) else {
+        let Some(input_dir) = io.ask_file("选择备份源目录", true, None) else {
             return Ok(false);
         };
 
@@ -366,9 +366,9 @@ impl DeviceAction for WriteAllPartitions {
 
             if !input_path.exists() {
                 io.status(format!(
-                    "跳过分区「{}」：未找到文件 {}",
-                    partition.name,
-                    input_path.display()
+                    "跳过分区 {name}：未找到文件 {path}",
+                    name = partition.name,
+                    path = input_path.display()
                 ));
                 continue;
             }
@@ -390,7 +390,7 @@ impl DeviceAction for WriteAllPartitions {
             let reporter = reporter.clone();
 
             dev.write_partition(&partition.name, *size, &mut reader, move |written, _total| {
-                reporter.update(bytes_done + written, Some(format!("正在写入「{name}」…")));
+                reporter.update(bytes_done + written, Some(format!("正在写入分区 {name}…")));
             })?;
 
             bytes_done += size;
@@ -422,7 +422,7 @@ impl DeviceAction for ReadRpmb {
         let writer = BufWriter::new(file);
 
         let Some(storage) = dev.get_storage() else {
-            return Err(anyhow::anyhow!("无法获取 RPMB 容量"));
+            return Err(anyhow::anyhow!("无法获取 RPMB 大小"));
         };
 
         let rpmb_size = storage.get_rpmb_size() as u32;
@@ -457,7 +457,7 @@ impl DeviceAction for WriteRpmb {
         let reader = BufReader::new(file);
 
         let Some(storage) = dev.get_storage() else {
-            return Err(anyhow::anyhow!("无法获取 RPMB 容量"));
+            return Err(anyhow::anyhow!("无法获取 RPMB 大小"));
         };
 
         let rpmb_size = storage.get_rpmb_size() as u32;
@@ -485,7 +485,7 @@ impl DeviceAction for EraseRpmb {
 
     fn run(&self, dev: &mut Device<'_, PortType>, io: &DeviceIo<'_>) -> anyhow::Result<bool> {
         let Some(storage) = dev.get_storage() else {
-            return Err(anyhow::anyhow!("无法获取 RPMB 容量"));
+            return Err(anyhow::anyhow!("无法获取 RPMB 大小"));
         };
 
         let rpmb_size = storage.get_rpmb_size() as u32;
@@ -539,7 +539,7 @@ impl DeviceAction for FlashScatter {
             if !started {
                 let _ = event_tx.send(DeviceEvent::ProgressStart {
                     total_bytes: total,
-                    message: "正在按 Scatter 刷机…".into(),
+                    message: "正在按 Scatter 文件刷机…".into(),
                 });
                 started = true;
             }
@@ -553,7 +553,7 @@ impl DeviceAction for FlashScatter {
 
         dev.flash_scatter(&scatter_content, reader_source, writer_sink, progress_callback)?;
 
-        io.progress_finish("Scatter 刷机完成！");
+        io.progress_finish("Scatter 刷机完成。");
 
         Ok(true)
     }

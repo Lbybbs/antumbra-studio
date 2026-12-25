@@ -21,7 +21,7 @@ const CONTRIBUTORS: [(&str, &str); 3] = [
 
 impl App {
     pub(crate) fn about_page(&mut self, ui: &mut Ui) {
-        widgets::page_header(ui, "关于", "Antumbra Studio · 天玑 9500 救砖工具");
+        widgets::page_header(ui, "关于", "Antumbra Studio · MediaTek 设备刷机工具");
 
         let gap = 16.0;
         let width = ui.available_width();
@@ -78,7 +78,7 @@ impl App {
             ui.add_space(12.0);
             ui.label(
                 RichText::new(
-                    "面向 MediaTek 设备的图形化刷机 / 救砖工具箱，支持 V5（XFlash）与 V6（XML）协议。",
+                    "面向 MediaTek 设备的图形化刷机工具，支持 V5（XFlash）与 V6（XML）协议。",
                 )
                 .size(11.5)
                 .color(theme::text_muted()),
@@ -105,7 +105,7 @@ impl App {
             }
 
             ui.label(
-                RichText::new("欢迎到仓库提交 Issue / PR。")
+                RichText::new("欢迎提交 Issue 或 Pull Request。")
                     .size(11.5)
                     .color(theme::text_muted()),
             );
@@ -142,7 +142,7 @@ impl App {
 
             ui.add_space(12.0);
             ui.label(
-                RichText::new("本项目与 MediaTek 官方无关；刷机有风险，操作前请先备份。")
+                RichText::new("本项目与 MediaTek 官方无关。刷机存在风险，操作前请备份数据。")
                     .size(11.5)
                     .color(theme::text_muted()),
             );

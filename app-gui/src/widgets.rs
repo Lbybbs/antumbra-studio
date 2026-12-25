@@ -216,7 +216,7 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
     );
 }
 
-/// 二选一的胶囊标签：选中的高亮，没选中的灰着但还能点回来。
+/// 二选一的胶囊标签：选中状态高亮，未选中状态可点击切换。
 pub fn tab(ui: &mut Ui, label: &str, selected: bool) -> Response {
     let font = FontId::proportional(13.0);
     let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), theme::text());

@@ -40,8 +40,8 @@ impl App {
                 widgets::empty_state(
                     ui,
                     crate::icons::Icon::Terminal,
-                    "还没有日志",
-                    "连接设备后，握手与烧写过程会记录在这里。",
+                    "暂无记录",
+                    "连接设备后，握手与烧写过程将自动记录。",
                 );
                 return;
             }

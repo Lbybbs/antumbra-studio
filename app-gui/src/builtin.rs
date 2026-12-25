@@ -3,19 +3,19 @@
     SPDX-FileCopyrightText: 2026 Shomy
 */
 
-//! 内置方案：随程序编译进来的、验证过的 DA / 授权文件。
+//! 内置方案：随程序提供的、经过验证的 DA 与授权文件。
 //!
-//! 用户不用再自己去找 DA：选「内置方案」就能直接连设备。目前只放**真机验证过**的一档
-//! （天玑 9500 / MT6993），没验证过的芯片不往里塞。
+//! 用户无需自行准备 DA 文件：选择「内置方案」即可直接连接设备。目前仅包含**真机验证通过**的型号
+//! （天玑 9500 / MT6993），未经验证的芯片不会添加。
 
 use std::path::PathBuf;
 
-/// 首页上的两种取文件方式，二选一。
+/// 首页上的两种文件获取方式，二选一。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// 用程序自带的那套（目前只有天玑 9500）。
+    /// 使用程序内置的 DA 与授权文件（目前仅天玑 9500）。
     Builtin,
-    /// 用户自己选 DA / Preloader / Auth。
+    /// 用户自行选择 DA、Preloader 和 Auth 文件。
     Custom,
 }
 
@@ -43,18 +43,18 @@ impl Mode {
     }
 }
 
-/// 一档内置方案：一组已经配好、验证过的文件。
+/// 一档内置方案：一组已配置并验证过的文件。
 #[derive(Clone, Copy)]
 pub struct Profile {
-    /// 写进配置文件的稳定 id。
+    /// 写入配置文件的稳定标识。
     pub id: &'static str,
-    /// 界面上显示的名字。
+    /// 界面显示的名称。
     pub label: &'static str,
     /// 芯片/平台代号。
     pub chip: &'static str,
-    /// 一小句说明，写清适用机型和验证状态。
+    /// 简要说明，标注适用机型与验证状态。
     pub note: &'static str,
-    /// 真机跑通过没有。
+    /// 是否通过真机测试。
     pub verified: bool,
     pub da: &'static [u8],
     pub auth: &'static [u8],
@@ -64,13 +64,13 @@ pub const MT6993: Profile = Profile {
     id: "mt6993",
     label: "天玑 9500（MT6993）",
     chip: "MT6993",
-    note: "DA + all-in-one signature 已内置，实测能完成 DA SLA 溢出绕过并读通分区表。",
+    note: "DA 与 all-in-one signature 已内置，实测可完成 DA SLA 溢出绕过并读取分区表。",
     verified: true,
     da: include_bytes!("../assets/builtin/mt6993/DA_MT6993_9500.bin"),
     auth: include_bytes!("../assets/builtin/mt6993/all-in-one-signature.bin"),
 };
 
-/// 所有内置方案。加新芯片就在这里加一条。
+/// 所有内置方案。新增芯片时在此处添加条目。
 pub const ALL: [&Profile; 1] = [&MT6993];
 
 pub fn by_id(id: &str) -> &'static Profile {

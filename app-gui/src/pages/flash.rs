@@ -30,13 +30,13 @@ impl App {
                         Icon::Flash,
                         theme::accent(),
                         "Scatter 刷机",
-                        "选择 MTK scatter 文件（txt / xml），程序会解析分区表并按顺序写入。适合整包固件。",
+                        "选择 MTK scatter 文件（txt / xml），程序将解析分区表并按顺序写入。适用于完整固件包。",
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
                         if widgets::button(
                             ui,
-                            "选择 scatter 并开始",
+                            "选择 scatter 并刷机",
                             Some(Icon::Play),
                             ButtonKind::Primary,
                         )
@@ -54,7 +54,7 @@ impl App {
                         }
                         ui.add_space(4.0);
                         ui.label(
-                            RichText::new("将先请求选择文件")
+                            RichText::new("将弹出文件选择对话框")
                                 .size(11.0)
                                 .color(theme::text_muted()),
                         );
@@ -70,7 +70,7 @@ impl App {
                         Icon::Upload,
                         theme::info(),
                         "从备份还原",
-                        "选择一个包含 <分区名>.bin 的目录，把其中的镜像逐个写回对应分区，缺失的分区会自动跳过。",
+                        "选择包含 <分区名>.bin 文件的目录，将镜像逐一写回对应分区，缺失分区自动跳过。",
                     );
                     ui.add_space(12.0);
                     if widgets::button(ui, "选择备份目录", Some(Icon::Folder), ButtonKind::Ghost)
@@ -99,9 +99,9 @@ impl App {
                     widgets::section_title(ui, "刷机须知");
                     ui.add_space(8.0);
                     for line in [
-                        "写入前请确认镜像与设备型号完全匹配。",
-                        "刷机过程中不要断开数据线或退出程序。",
-                        "写入成功后建议重新进入 BROM 校验分区表。",
+                        "请确认固件镜像与设备型号完全匹配。",
+                        "刷机过程中请勿断开数据线或退出程序。",
+                        "写入完成后建议重新进入 BROM 校验分区表。",
                         "Bootloader 已锁定的设备可能需要先解锁。",
                     ] {
                         bullet(ui, line);
@@ -113,7 +113,7 @@ impl App {
                 warning_card(
                     ui,
                     "数据风险",
-                    "擦除与写入会永久覆盖分区内容，请提前备份 userdata 等重要分区。",
+                    "擦除与写入操作将永久覆盖分区内容，请提前备份 userdata 等重要分区。",
                 );
             });
         });

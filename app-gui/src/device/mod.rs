@@ -115,7 +115,7 @@ impl DeviceState {
     pub fn short_hint(&self) -> String {
         match self.status {
             ConnStatus::Disconnected => "等待设备接入".to_string(),
-            ConnStatus::Connecting => "正在握手…".to_string(),
+            ConnStatus::Connecting => "正在连接…".to_string(),
             ConnStatus::Connected(_) => {
                 self.info.as_ref().map_or_else(|| "已就绪".into(), |i| i.chip.clone())
             }

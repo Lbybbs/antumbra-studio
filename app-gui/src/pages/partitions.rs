@@ -22,7 +22,7 @@ use crate::widgets::{self, ButtonKind};
 
 impl App {
     pub(crate) fn partitions_page(&mut self, ui: &mut Ui) {
-        widgets::page_header(ui, "分区", "浏览分区表，对单个分区读取、写入或擦除");
+        widgets::page_header(ui, "分区", "浏览分区表，读取、写入或擦除单个分区");
 
         if !self.device.status.is_connected() {
             theme::card().show(ui, |ui| {
@@ -30,12 +30,12 @@ impl App {
                 widgets::empty_state(
                     ui,
                     Icon::Partitions,
-                    "尚未读取到分区表",
-                    "连接设备后，分区信息会自动从引导程序读取。",
+                    "尚未读取分区表",
+                    "连接设备后，程序将自动读取分区信息。",
                 );
                 ui.add_space(6.0);
                 ui.vertical_centered(|ui| {
-                    if widgets::button(ui, "前往概览连接设备", Some(Icon::Usb), ButtonKind::Primary)
+                    if widgets::button(ui, "去概览页连接设备", Some(Icon::Usb), ButtonKind::Primary)
                         .clicked()
                     {
                         self.page = crate::pages::Page::Dashboard;

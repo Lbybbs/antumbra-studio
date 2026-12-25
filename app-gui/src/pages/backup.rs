@@ -31,7 +31,7 @@ impl App {
                         Icon::Download,
                         theme::info(),
                         "读取分区",
-                        "勾选需要导出的分区并选择输出目录，每个分区会保存为 <分区名>.bin。",
+                        "选择需要导出的分区与输出目录，每个分区保存为 <分区名>.bin。",
                     );
                     ui.add_space(12.0);
                     if widgets::button(ui, "选择分区并导出", Some(Icon::Download), ButtonKind::Primary)
@@ -51,7 +51,7 @@ impl App {
                         Icon::Backup,
                         theme::success(),
                         "备份全部分区",
-                        "把除 userdata 外的全部卷导出到指定目录，适合升级前做完整快照。",
+                        "导出除 userdata 外的全部分区到指定目录，适用于升级前的完整快照。",
                     );
                     ui.add_space(12.0);
                     if widgets::button(ui, "选择输出目录并备份", Some(Icon::Folder), ButtonKind::Ghost)
@@ -77,7 +77,7 @@ impl App {
                         Icon::Chip,
                         theme::warning(),
                         "RPMB 数据",
-                        "RPMB 保存着设备密钥与回放保护数据。读写前请确认容量与来源可靠。",
+                        "RPMB 存储设备密钥与防回滚数据。读写前请确认来源可靠。",
                     );
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
@@ -113,10 +113,10 @@ impl App {
                     widgets::section_title(ui, "备份建议");
                     ui.add_space(8.0);
                     for line in [
-                        "至少备份 boot、recovery、vbmeta 与 userdata。",
-                        "备份文件按分区名命名，便于整包还原。",
-                        "镜像体积较大，请预留足够空间。",
-                        "重要数据建议再复制一份到移动硬盘。",
+                        "建议至少备份 boot、recovery、vbmeta 与 userdata。",
+                        "备份文件以分区名命名，便于整包还原。",
+                        "镜像体积较大，请确保磁盘空间充足。",
+                        "重要数据建议额外复制到移动硬盘。",
                     ] {
                         bullet(ui, line);
                     }
@@ -126,7 +126,7 @@ impl App {
                 warning_card(
                     ui,
                     "RPMB 风险",
-                    "RPMB 写入或擦除会破坏设备的密钥与防回滚状态，仅在明确知道后果时操作。",
+                    "RPMB 写入或擦除操作将破坏设备密钥与防回滚状态，请确认了解后果后再执行。",
                 );
             });
         });

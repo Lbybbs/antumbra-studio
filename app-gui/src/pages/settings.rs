@@ -5,16 +5,16 @@
 
 use egui::{RichText, Ui};
 
-use crate::app::{App, PickKind};
+use crate::app::{App, LogLevel, PickKind};
+use crate::builtin;
 use crate::device::DeviceState;
 use crate::icons::Icon;
-use crate::builtin;
 use crate::theme;
 use crate::widgets::{self, ButtonKind};
 
 impl App {
     pub(crate) fn settings_page(&mut self, ui: &mut Ui) {
-        widgets::page_header(ui, "设置", "文件路径、界面外观与关于信息");
+        widgets::page_header(ui, "设置", "文件路径、界面外观与程序信息");
 
         let gap = 16.0;
         let width = ui.available_width();
@@ -59,13 +59,13 @@ impl App {
                 ui.label(RichText::new(profile.note).size(11.5).color(theme::text_muted()));
                 ui.add_space(3.0);
                 ui.label(
-                    RichText::new("DA 与授权文件随程序提供，不需要自己选。")
+                    RichText::new("在概览页可随时切回自定义配置。")
                         .size(11.5)
                         .color(theme::text_muted()),
                 );
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if widgets::button(ui, "改为自定义配置", Some(Icon::Folder), ButtonKind::Ghost)
+                    if widgets::button(ui, "改为自定义", Some(Icon::Folder), ButtonKind::Ghost)
                         .clicked()
                     {
                         self.set_da_mode(builtin::Mode::Custom);
@@ -144,7 +144,7 @@ impl App {
 
             ui.label(
                 RichText::new(
-                    "指定后，刷机动作会交给 Antumbra 可执行文件执行，界面只负责参数与输出。",
+                    "指定外部后端可执行文件路径后，刷机操作交由该程序执行，本界面仅负责参数配置与结果展示。",
                 )
                 .size(11.5)
                 .color(theme::text_muted()),
@@ -175,7 +175,7 @@ impl App {
                 {
                     self.exe_path = None;
                     self.persist_config();
-                    self.push_log(crate::app::LogLevel::Info, "已清除外部后端");
+                    self.push_log(LogLevel::Info, "已清除外部后端配置");
                 }
             });
         });
@@ -396,7 +396,7 @@ impl App {
 
             ui.add_space(10.0);
             ui.label(
-                RichText::new("文件路径会随会话保存，下次启动自动恢复。")
+                RichText::new("文件路径会保存下来，下次启动自动恢复。")
                     .size(11.5)
                     .color(theme::text_muted()),
             );

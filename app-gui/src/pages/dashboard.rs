@@ -27,7 +27,7 @@ use crate::widgets::{self, ButtonKind};
 
 impl App {
     pub(crate) fn dashboard_page(&mut self, ui: &mut egui::Ui) {
-        widgets::page_header(ui, "概览", "设备连接状态、常用操作与最近活动");
+        widgets::page_header(ui, "概览", "设备状态、常用操作与最近活动");
 
         let gap = 16.0;
         let width = ui.available_width();
@@ -63,7 +63,7 @@ impl App {
                 ui.label(
                     RichText::new(match self.device.status {
                         ConnStatus::Disconnected => "设备未连接",
-                        ConnStatus::Connecting => "正在建立连接",
+                        ConnStatus::Connecting => "正在连接",
                         ConnStatus::Connected(_) => "设备已就绪",
                     })
                     .size(15.0)
@@ -74,7 +74,7 @@ impl App {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (label, color) = match self.device.status {
                         ConnStatus::Disconnected => ("待机", theme::text_muted()),
-                        ConnStatus::Connecting => ("握手", theme::warning()),
+                        ConnStatus::Connecting => ("握手中", theme::warning()),
                         ConnStatus::Connected(kind) => (kind.label(), theme::success()),
                     };
                     widgets::pill(ui, label, color);
@@ -93,7 +93,7 @@ impl App {
                     builtin::Mode::Builtin.label(),
                     self.da_mode == builtin::Mode::Builtin,
                 )
-                .on_hover_text("程序自带、已经验证过的 DA / 授权文件，开箱即用")
+                .on_hover_text("使用程序自带的 DA 与授权文件")
                 .clicked()
                 {
                     self.set_da_mode(builtin::Mode::Builtin);
@@ -106,7 +106,7 @@ impl App {
                     builtin::Mode::Custom.label(),
                     self.da_mode == builtin::Mode::Custom,
                 )
-                .on_hover_text("自己选 DA / Preloader / Auth 文件")
+                .on_hover_text("自行选择 DA、Preloader 和 Auth 文件")
                 .clicked()
                 {
                     self.set_da_mode(builtin::Mode::Custom);
@@ -139,23 +139,20 @@ impl App {
                     ui.add_space(2.0);
                     ui.label(RichText::new(profile.label).size(13.0).color(theme::text()));
                     ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("内置 DA + 授权，不用选文件")
-                            .size(11.5)
-                            .color(theme::text_muted()),
-                    );
+                    ui.label(RichText::new("内置 DA 与授权，无需手动选择")
+                        .size(11.5)
+                        .color(theme::text_muted()));
                 });
                 ui.add_space(3.0);
                 ui.label(RichText::new(profile.note).size(12.0).color(theme::text_muted()));
             } else {
-                ui.label(
-                    RichText::new("将设备置于 BROM 或 Preloader 模式后接入 USB 数据线。")
+                ui.label(RichText::new("将设备置于 BROM 或 Preloader 模式后接入 USB。")
                         .size(13.0)
                         .color(theme::text_dim()),
                 );
                 ui.add_space(3.0);
                 ui.label(
-                    RichText::new("开不了机：关机 → 按住音量键 → 插线；能开机：插上后会自动认出设备。")
+                    RichText::new("开不了机：关机 → 按住音量键 → 插线。能开机：插上 USB 会自动识别。")
                         .size(12.0)
                         .color(theme::text_muted()),
                 );
@@ -203,7 +200,7 @@ impl App {
                 ui.horizontal(|ui| {
                     ui.label(
                         egui::RichText::new(format!(
-                            "检测到已开机的设备（{}），可以直接重启进 EDL。",
+                            "检测到已开机的设备（{}），可重启进入 EDL。",
                             way.label()
                         ))
                         .size(11.5)
@@ -230,7 +227,7 @@ impl App {
             if self.da_mode == builtin::Mode::Builtin {
                 let profile = self.builtin_profile;
                 file_row(ui, "DA", Some(profile.da_label()), theme::accent());
-                file_row(ui, "Preloader", Some("内置方案不使用".to_string()), theme::text_muted());
+                file_row(ui, "Preloader", Some("不使用".to_string()), theme::text_muted());
                 file_row(ui, "Auth", Some(profile.auth_label()), theme::warning());
             } else {
                 file_row(ui, "DA", self.device.da_path.as_deref().and_then(name_of), theme::accent());
@@ -298,12 +295,12 @@ impl App {
             widgets::section_title(ui, "快速开始");
             ui.add_space(6.0);
 
-            let hint = if self.da_mode == builtin::Mode::Builtin {
+            let da_hint = if self.da_mode == builtin::Mode::Builtin {
                 "会先切换到自定义配置"
             } else {
                 "下载代理，进入 DA 模式的前提"
             };
-            if action_row(ui, Icon::Folder, "选择 DA 文件", hint).clicked() {
+            if action_row(ui, Icon::Folder, "选择 DA 文件", da_hint).clicked() {
                 self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Da);
             }
@@ -311,7 +308,7 @@ impl App {
                 self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Preloader);
             }
-            if action_row(ui, Icon::Shield, "选择 Auth 文件", "安全启动设备所需").clicked() {
+            if action_row(ui, Icon::Shield, "选择 Auth 文件", "安全启动设备必需").clicked() {
                 self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Auth);
             }
@@ -459,9 +456,9 @@ fn stat_card(
 }
 
 
-/// 空状态里的救砖指引：默认收起，点开才展开，免得把页面撑满。
+/// 未连接设备时的操作指引：默认收起，点开才展开，避免占据过多空间。
 fn brick_help(ui: &mut egui::Ui, open: &mut bool) {
-    let label = if *open { "收起救砖步骤" } else { "找不到设备？展开救砖步骤" };
+    let label = if *open { "收起操作步骤" } else { "无法识别设备？查看操作步骤" };
     let font = egui::FontId::proportional(12.0);
     let galley = ui.painter().layout_no_wrap(label.to_string(), font.clone(), theme::text_muted());
     let (rect, response) = ui.allocate_exact_size(
@@ -511,32 +508,32 @@ fn brick_help(ui: &mut egui::Ui, open: &mut bool) {
                 ui,
                 "1",
                 "先关机",
-                "能拔电池就等 10 秒，让残余电量放掉。",
+                "能拔电池的话，等 10 秒再继续。",
             );
             brick_step(
                 ui,
                 "2",
-                "按住音量键别松",
-                "多数天玑是音量 +，少数是音量 -，也可以两个一起按住。",
+                "按住音量键不松手",
+                "多数天玑机型是音量 +，少数是音量 -，也可以两个一起按。",
             );
             brick_step(
                 ui,
                 "3",
                 "保持按住，插上 USB",
-                "电脑认出 MTK 端口后松手，再回到上面点「进入 DA 模式」。",
+                "电脑识别到 MTK 端口后松手，回到上面点「进入 DA 模式」。",
             );
             brick_step(
                 ui,
                 "4",
-                "对一下端口号",
-                "BROM 0x0003 / Preloader 0x2000 才对；如果是 0x201C，那是 fastboot，不是下载模式。",
+                "确认端口号",
+                "BROM 0x0003 / Preloader 0x2000 才是下载模式；0x201C 是 fastboot。",
             );
 
             ui.add_space(4.0);
             ui.label(
                 RichText::new(
-                    "Windows 需要 WinUSB（Zadig）或 MTK VCOM 驱动；Linux 记得把用户加进 dialout。\
-                     还是不行就换根线、换个口，确认不是没电。",
+                    "Windows 需要 WinUSB（Zadig）或 MTK VCOM 驱动；Linux 要把用户加进 dialout 组。\
+                     仍无法识别就换根线、换个口，并确认设备有电。",
                 )
                 .size(11.0)
                 .color(theme::text_muted()),

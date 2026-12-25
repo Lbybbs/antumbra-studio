@@ -32,10 +32,10 @@ pub fn has_device() -> bool {
 /// 让 fastboot 里的设备进入 EDL。
 pub fn reboot_edl() -> Result<String, String> {
     if !available() {
-        return Err("找不到 fastboot，请先安装 platform-tools 并加入 PATH".to_string());
+        return Err("未找到 fastboot，请安装 platform-tools 并加入 PATH".to_string());
     }
     if !has_device() {
-        return Err("fastboot 看不到设备，请确认设备还在 fastboot 模式".to_string());
+        return Err("fastboot 未检测到设备，请确认设备处于 fastboot 模式".to_string());
     }
 
     let out = Command::new("fastboot")
@@ -54,6 +54,6 @@ pub fn reboot_edl() -> Result<String, String> {
     if lower.contains("fail") || lower.contains("unknown") || lower.contains("not allowed") {
         Err(format!("fastboot 返回：{}", text.trim()))
     } else {
-        Ok("已让 fastboot 设备进入 EDL（设备会断开，属正常）".to_string())
+        Ok("设备已进入 EDL 模式（连接断开属正常现象）".to_string())
     }
 }

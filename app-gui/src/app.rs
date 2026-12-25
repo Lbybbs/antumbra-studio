@@ -84,8 +84,8 @@ impl HostProbe {
 
     pub const fn hint(self) -> &'static str {
         match self {
-            Self::Adb => "需要 USB 调试已开启 + 已 root（su）",
-            Self::Fastboot => "需要 bootloader 已解锁，且设备停在 fastboot 模式",
+            Self::Adb => "需 USB 调试已开启且设备已 root（su）",
+            Self::Fastboot => "需 bootloader 已解锁，且设备处于 fastboot 模式",
         }
     }
 
@@ -224,7 +224,7 @@ impl App {
         }
 
         app.push_log(LogLevel::Info, "Antumbra Studio 已启动");
-        app.push_log(LogLevel::Debug, "等待设备进入 BROM / Preloader 模式");
+        app.push_log(LogLevel::Debug, "等待设备进入 BROM 或 Preloader 模式");
 
         app
     }
@@ -396,7 +396,7 @@ impl App {
             builtin::Mode::Builtin => {
                 format!("已切换到内置方案：{}", self.builtin_profile.label)
             }
-            builtin::Mode::Custom => "已切换到自定义配置，请自己选 DA 文件".to_string(),
+            builtin::Mode::Custom => "已切换至自定义配置".to_string(),
         };
         self.push_log(LogLevel::Info, text);
     }
@@ -434,7 +434,7 @@ impl App {
             builtin::Mode::Builtin => {
                 let profile = self.builtin_profile;
                 let Some(auth_path) = profile.materialize_auth() else {
-                    self.push_log(LogLevel::Error, "内置授权文件写入缓存失败，无法继续");
+                self.push_log(LogLevel::Error, "内置授权文件写入缓存失败");
                     return;
                 };
 
@@ -449,7 +449,7 @@ impl App {
             }
             builtin::Mode::Custom => {
                 let Some(da_path) = self.device.da_path.clone() else {
-                    self.push_log(LogLevel::Warning, "尚未选择 DA 文件，无法进入 DA 模式");
+                    self.push_log(LogLevel::Warning, "未选择 DA 文件，可在首页切换到内置方案");
                     return;
                 };
 
@@ -500,7 +500,7 @@ impl App {
         if self.device.status == ConnStatus::Disconnected {
             self.start_session();
         }
-        self.push_log(LogLevel::Info, format!("正在用 {} 让设备重启到 EDL …", way.label()));
+        self.push_log(LogLevel::Info, format!("正在通过 {} 重启设备至 EDL…", way.label()));
         let result = match way {
             HostProbe::Adb => crate::adb::reboot_edl(),
             HostProbe::Fastboot => crate::fastboot::reboot_edl(),
@@ -510,7 +510,7 @@ impl App {
             Ok(msg) => self.push_log(LogLevel::Success, msg),
             Err(err) => self.push_log(
                 LogLevel::Error,
-                format!("{err}\n可改用手动方式：关机 → 按住音量+ / 音量- → 插线"),
+                format!("{err}\n也可使用手动方式：关机 → 按住音量+ / 音量- → 插线"),
             ),
         }
     }
@@ -845,12 +845,12 @@ impl App {
 
     pub fn run_external(&mut self, command: &[String]) {
         if self.external.is_some() {
-            self.push_log(LogLevel::Warning, "外部后端仍在运行，请等待完成");
+            self.push_log(LogLevel::Warning, "外部后端正在运行，请等待完成");
             return;
         }
 
         let Some(exe) = self.exe_path.clone() else {
-            self.push_log(LogLevel::Warning, "尚未设置 antumbra.exe 路径");
+            self.push_log(LogLevel::Warning, "未设置 antumbra 可执行文件路径");
             return;
         };
 
@@ -932,7 +932,7 @@ impl App {
                     });
                 }
             } else {
-                self.push_log(LogLevel::Error, format!("外部后端退出，代码 {code}"));
+                self.push_log(LogLevel::Error, format!("外部后端退出，退出码 {code}"));
                 self.device.status = ConnStatus::Disconnected;
             }
         }

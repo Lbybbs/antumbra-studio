@@ -91,7 +91,7 @@ fn run_worker(
             Ok(da) => Some(da),
             Err(e) => {
                 let _ = event_tx.send(DeviceEvent::Fatal(format!(
-                    "DA 文件无效：{e}\n请在主菜单重新选择有效的 DA 文件。"
+                    "DA 文件无效：{e}\n请返回主菜单重新选择有效的 DA 文件。"
                 )));
                 return;
             }
@@ -104,7 +104,7 @@ fn run_worker(
             Ok(pl) => Some(pl),
             Err(e) => {
                 let _ = event_tx.send(DeviceEvent::Fatal(format!(
-                    "Preloader 文件无效：{e}\n请在主菜单重新选择有效的 Preloader 文件。"
+                    "Preloader 文件无效：{e}\n请返回主菜单重新选择有效的 Preloader 文件。"
                 )));
                 return;
             }
@@ -213,7 +213,7 @@ fn run_worker(
         match cmd {
             DeviceCommand::RunAction(idx) => {
                 let Some(action) = registry.get(idx) else {
-                    let _ = event_tx.send(DeviceEvent::Error("未知操作".into()));
+                    let _ = event_tx.send(DeviceEvent::Error("未知操作标识".into()));
                     continue;
                 };
 
