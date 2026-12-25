@@ -174,8 +174,11 @@ jobs:
     name: build（macOS arm64，排队可能很久）
     # GitHub 公共仓库的 macOS runner 池子小，排队超 15 分钟会被直接取消。
     # 这里允许失败：mac 的构建只当参考，不值得因为它把 PR 卡红。
+    #
+    # 想换成自己的机器：在仓库 Settings → Variables 里加 `MACOS_RUNNER=self-hosted`
+    # （自托管 runner 默认带 self-hosted 标签），这条就会跑在本地 Mac 上。
     continue-on-error: true
-    runs-on: macos-latest
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
 

@@ -110,6 +110,15 @@ Release 正文结构：RC 提示（如果是 RC）→ 自定义说明 → 自动
 **版本号提交失败了？**
 多半是分支保护不让 bot 直接推 `main`。两种办法：给 GitHub Actions 开 bypass 权限，或者本地先 `scripts/bump-version.sh 2.1.0` + 提交推送，再来跑工作流（它会发现 tag 不存在但版本号已经是目标值，只补 tag）。
 
+**想换掉 GitHub 的 macOS runner？**
+在仓库 `Settings → Secrets and variables → Actions → Variables` 里加一个
+`MACOS_RUNNER`，值填 `self-hosted`（或者你自己给 runner 起的标签），CI 和发行里的 macOS job
+就会改跑在你的机器上；删掉这个变量就回到 GitHub 托管的 `macos-latest`。
+
+自托管 runner 装在自己 Mac 上（`./config.sh --url ... --token ...` 然后 `./run.sh` 或装成服务），
+优点是几乎不排队、还有本地 cargo 缓存；注意：**别把自托管 runner 暴露给陌生 PR**，
+工作流里已经用 `if` 把 PR 挡在外面了，保持这个习惯就行。
+
 **macOS 的 job 一直在排队 / 直接被取消了？**
 公共仓库的 macOS runner 池子很小，等满 **15 分钟**还没派到机器，GitHub 会直接把 job 判成 `cancelled`（日志里 `runner` 是空的、一个 step 都没跑）。这不是代码问题。
 

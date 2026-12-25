@@ -216,7 +216,8 @@ jobs:
     # 这里允许失败，Release 先发 Windows + Linux，macOS 好了再补（见 publish-macos）。
     continue-on-error: true
     if: ${{ inputs.targets != 'no-macos' }}
-    runs-on: macos-latest
+    # 同上：仓库变量 `MACOS_RUNNER=self-hosted` 就能改用本地 Mac 构建。
+    runs-on: ${{ vars.MACOS_RUNNER || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
