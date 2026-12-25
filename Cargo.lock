@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "antumbra"
-version = "2.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "antumbra-gui"
-version = "0.1.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -3382,7 +3382,7 @@ dependencies = [
 
 [[package]]
 name = "penumbra-mtk"
-version = "2.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "acon",
  "anyhow",

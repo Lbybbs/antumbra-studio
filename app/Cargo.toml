@@ -1,6 +1,6 @@
 [package]
 name = "antumbra"
-version = "2.0.0"
+version = "0.1.0-rc.1"
 edition.workspace = true
 authors = ["Shomy <git@itssho.my>"]
 license.workspace = true
