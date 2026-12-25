@@ -104,6 +104,9 @@ Release 正文结构：RC 提示（如果是 RC）→ 自定义说明 → 自动
 **版本号提交失败了？**
 多半是分支保护不让 bot 直接推 `main`。两种办法：给 GitHub Actions 开 bypass 权限，或者本地先 `scripts/bump-version.sh 2.1.0` + 提交推送，再来跑工作流（它会发现 tag 不存在但版本号已经是目标值，只补 tag）。
 
+**macOS 的 job 一直在排队，能取消吗？**
+公共仓库的 macOS runner 排队比较久（十几分钟很常见），**别急着取消**——取消会让整次运行变成 failure，Release 也就不会发。真要取消，重跑一次就行：tag 已经存在，工作流会复用它，不会重复提交版本号。
+
 **构建失败但 tag 已经推上去了？**
 修好代码后：`git tag -d v2.1.0 && git push origin :v2.1.0`，再重跑工作流；或者直接补丁位 +1。
 
