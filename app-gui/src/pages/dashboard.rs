@@ -18,9 +18,10 @@ use egui::{
 };
 
 use crate::app::{App, LogLevel, PickKind};
-use crate::device::{ConnStatus, DeviceState};
+use crate::device::ConnStatus;
 use crate::icons::{self, Icon};
 use crate::pages::Page;
+use crate::builtin;
 use crate::theme;
 use crate::widgets::{self, ButtonKind};
 
@@ -80,6 +81,46 @@ impl App {
                 });
             });
 
+            ui.add_space(12.0);
+
+            // 内置方案 / 自定义配置：二选一，没选中的灰着但可以点回来
+            ui.horizontal(|ui| {
+                if widgets::tab(
+                    ui,
+                    builtin::Mode::Builtin.label(),
+                    self.da_mode == builtin::Mode::Builtin,
+                )
+                .on_hover_text("程序自带、已经验证过的 DA / 授权文件，开箱即用")
+                .clicked()
+                {
+                    self.set_da_mode(builtin::Mode::Builtin);
+                }
+
+                ui.add_space(2.0);
+
+                if widgets::tab(
+                    ui,
+                    builtin::Mode::Custom.label(),
+                    self.da_mode == builtin::Mode::Custom,
+                )
+                .on_hover_text("自己选 DA / Preloader / Auth 文件")
+                .clicked()
+                {
+                    self.set_da_mode(builtin::Mode::Custom);
+                }
+
+                if self.da_mode == builtin::Mode::Builtin {
+                    let profile = self.builtin_profile;
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if profile.verified {
+                            widgets::pill(ui, "已验证", theme::success());
+                        } else {
+                            widgets::pill(ui, "未验证", theme::warning());
+                        }
+                    });
+                }
+            });
+
             ui.add_space(10.0);
 
             if let Some(info) = &self.device.info {
@@ -88,6 +129,21 @@ impl App {
                         .size(13.0)
                         .color(theme::text_dim()),
                 );
+            } else if self.da_mode == builtin::Mode::Builtin {
+                let profile = self.builtin_profile;
+                ui.horizontal(|ui| {
+                    widgets::dot(ui, theme::success(), 3.5);
+                    ui.add_space(2.0);
+                    ui.label(RichText::new(profile.label).size(13.0).color(theme::text()));
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new("内置 DA + 授权，不用选文件")
+                            .size(11.5)
+                            .color(theme::text_muted()),
+                    );
+                });
+                ui.add_space(3.0);
+                ui.label(RichText::new(profile.note).size(12.0).color(theme::text_muted()));
             } else {
                 ui.label(
                     RichText::new("将设备置于 BROM 或 Preloader 模式后接入 USB 数据线。")
@@ -119,18 +175,19 @@ impl App {
                         }
                     }
                 } else {
-                    if widgets::button(ui, "选择 DA 文件", Some(Icon::Folder), ButtonKind::Primary)
-                        .clicked()
+                    let builtin = self.da_mode == builtin::Mode::Builtin;
+
+                    if !builtin
+                        && widgets::button(ui, "选择 DA 文件", Some(Icon::Folder), ButtonKind::Ghost)
+                            .clicked()
                     {
                         self.pick_file(PickKind::Da);
                     }
 
-                    if widgets::button(ui, "进入 DA 模式", Some(Icon::Play), ButtonKind::Ghost)
-                        .clicked()
-                    {
+                    let kind = if builtin { ButtonKind::Primary } else { ButtonKind::Ghost };
+                    if widgets::button(ui, "进入 DA 模式", Some(Icon::Play), kind).clicked() {
                         self.external_connect();
                     }
-
                 }
             });
 
@@ -164,9 +221,21 @@ impl App {
             widgets::divider(ui);
             ui.add_space(10.0);
 
-            file_row(ui, "DA", &self.device.da_path, theme::accent());
-            file_row(ui, "Preloader", &self.device.preloader_path, theme::info());
-            file_row(ui, "Auth", &self.device.auth_path, theme::warning());
+            if self.da_mode == builtin::Mode::Builtin {
+                let profile = self.builtin_profile;
+                file_row(ui, "DA", Some(profile.da_label()), theme::accent());
+                file_row(ui, "Preloader", Some("内置方案不使用".to_string()), theme::text_muted());
+                file_row(ui, "Auth", Some(profile.auth_label()), theme::warning());
+            } else {
+                file_row(ui, "DA", self.device.da_path.as_deref().and_then(name_of), theme::accent());
+                file_row(
+                    ui,
+                    "Preloader",
+                    self.device.preloader_path.as_deref().and_then(name_of),
+                    theme::info(),
+                );
+                file_row(ui, "Auth", self.device.auth_path.as_deref().and_then(name_of), theme::warning());
+            }
         });
     }
 
@@ -223,14 +292,21 @@ impl App {
             widgets::section_title(ui, "快速开始");
             ui.add_space(6.0);
 
-            if action_row(ui, Icon::Folder, "选择 DA 文件", "下载代理，进入 DA 模式的前提").clicked()
-            {
+            let hint = if self.da_mode == builtin::Mode::Builtin {
+                "会先切换到自定义配置"
+            } else {
+                "下载代理，进入 DA 模式的前提"
+            };
+            if action_row(ui, Icon::Folder, "选择 DA 文件", hint).clicked() {
+                self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Da);
             }
             if action_row(ui, Icon::Usb, "选择 Preloader", "自定义预引导程序").clicked() {
+                self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Preloader);
             }
             if action_row(ui, Icon::Shield, "选择 Auth 文件", "安全启动设备所需").clicked() {
+                self.set_da_mode(builtin::Mode::Custom);
                 self.pick_file(PickKind::Auth);
             }
         });
@@ -376,8 +452,11 @@ fn stat_card(
     );
 }
 
-fn file_row(ui: &mut egui::Ui, label: &str, path: &Option<std::path::PathBuf>, tone: Color32) {
-    let name = DeviceState::file_name(path);
+fn name_of(path: &std::path::Path) -> Option<String> {
+    path.file_name().map(|name| name.to_string_lossy().to_string())
+}
+
+fn file_row(ui: &mut egui::Ui, label: &str, name: Option<String>, tone: Color32) {
     let (color, text) = match &name {
         Some(name) => (tone, name.clone()),
         None => (theme::text_muted(), "未选择".to_string()),

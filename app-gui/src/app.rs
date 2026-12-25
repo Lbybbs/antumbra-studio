@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use crate::builtin;
 use crate::config::GuiConfig;
 use crate::external::{ExternalRun, Stream, clean, parse_percent};
 use crate::device::worker::{self, ConnectParams, DeviceCommand, DeviceEvent, DeviceStatus};
@@ -37,6 +38,9 @@ pub struct App {
     pub log: Vec<LogLine>,
     pub backdrop: Option<TextureHandle>,
     pub theme: theme::ThemeId,
+    /// 首页上「内置方案 / 自定义配置」的选择。
+    pub da_mode: builtin::Mode,
+    pub builtin_profile: &'static builtin::Profile,
     /// 当前 adb / fastboot 里看得到的设备，用来决定要不要给「重启到 EDL」入口。
     pub probe: Option<HostProbe>,
     probe_rx: Option<Receiver<Option<HostProbe>>>,
@@ -174,6 +178,14 @@ impl App {
             .unwrap_or(theme::ThemeId::PenumbraDark);
         theme::set_theme(ctx, theme_id);
 
+        // 没存过配置的老用户：以前选过 DA 文件就继续自定义，否则默认走内置。
+        let da_mode = std::env::var("ANTUMBRA_GUI_DA_MODE")
+            .ok()
+            .and_then(|value| builtin::Mode::from_slug(&value))
+            .or_else(|| saved.da_mode.as_deref().and_then(builtin::Mode::from_slug))
+            .unwrap_or(if saved.da.is_some() { builtin::Mode::Custom } else { builtin::Mode::Builtin });
+        let builtin_profile = builtin::by_id(saved.builtin.as_deref().unwrap_or(builtin::MT6993.id));
+
         let mut app = Self {
             page: Page::Dashboard,
             device: DeviceState {
@@ -185,6 +197,8 @@ impl App {
             log: Vec::new(),
             backdrop: load_backdrop(ctx),
             theme: theme_id,
+            da_mode,
+            builtin_profile,
             probe: None,
             probe_rx: None,
             probe_at: None,
@@ -362,8 +376,26 @@ impl App {
             auth: self.device.auth_path.clone(),
             exe: self.exe_path.clone(),
             theme: Some(self.theme.slug().to_string()),
+            da_mode: Some(self.da_mode.slug().to_string()),
+            builtin: Some(self.builtin_profile.id.to_string()),
         }
         .save();
+    }
+
+    /// 切换「内置 / 自定义」，并记住选择。
+    pub fn set_da_mode(&mut self, mode: builtin::Mode) {
+        if self.da_mode == mode {
+            return;
+        }
+        self.da_mode = mode;
+        self.persist_config();
+        let text = match mode {
+            builtin::Mode::Builtin => {
+                format!("已切换到内置方案：{}", self.builtin_profile.label)
+            }
+            builtin::Mode::Custom => "已切换到自定义配置，请自己选 DA 文件".to_string(),
+        };
+        self.push_log(LogLevel::Info, text);
     }
 
     /// 切换主题并记住选择。
@@ -395,33 +427,55 @@ impl App {
             return;
         }
 
-        let Some(da_path) = self.device.da_path.clone() else {
-            self.push_log(LogLevel::Warning, "尚未选择 DA 文件，无法进入 DA 模式");
-            return;
-        };
+        let (da_data, auth_data, preloader_data) = match self.da_mode {
+            builtin::Mode::Builtin => {
+                let profile = self.builtin_profile;
+                let Some(auth_path) = profile.materialize_auth() else {
+                    self.push_log(LogLevel::Error, "内置授权文件写入缓存失败，无法继续");
+                    return;
+                };
 
-        let da_data = match std::fs::read(&da_path) {
-            Ok(data) => data,
-            Err(err) => {
-                self.push_log(LogLevel::Error, format!("无法读取 DA 文件：{err}"));
-                return;
+                // 核心库按路径读 all-in-one signature，所以内置的也要先落到缓存
+                penumbra::da::xml::set_allinone_signature_path(&auth_path);
+                self.push_log(
+                    LogLevel::Info,
+                    format!("使用内置方案：{}（{}）", profile.label, profile.chip),
+                );
+
+                (profile.da.to_vec(), Some(profile.auth.to_vec()), None)
+            }
+            builtin::Mode::Custom => {
+                let Some(da_path) = self.device.da_path.clone() else {
+                    self.push_log(LogLevel::Warning, "尚未选择 DA 文件，无法进入 DA 模式");
+                    return;
+                };
+
+                let da_data = match std::fs::read(&da_path) {
+                    Ok(data) => data,
+                    Err(err) => {
+                        self.push_log(LogLevel::Error, format!("无法读取 DA 文件：{err}"));
+                        return;
+                    }
+                };
+
+                let preloader_data = self
+                    .device
+                    .preloader_path
+                    .as_ref()
+                    .and_then(|path| std::fs::read(path).ok());
+
+                let auth_data =
+                    self.device.auth_path.as_ref().and_then(|path| std::fs::read(path).ok());
+
+                // 天玑 9500 的 DA 授权包（all-in-one signature）也通过这个 Auth 文件选择：
+                // 没有可用签名器时会用它走 SLA-overflow 绕过（见 core/src/da/xml/sla_overflow.rs）。
+                if let Some(path) = &self.device.auth_path {
+                    penumbra::da::xml::set_allinone_signature_path(path);
+                }
+
+                (da_data, auth_data, preloader_data)
             }
         };
-
-        let preloader_data = self
-            .device
-            .preloader_path
-            .as_ref()
-            .and_then(|path| std::fs::read(path).ok());
-
-        let auth_data =
-            self.device.auth_path.as_ref().and_then(|path| std::fs::read(path).ok());
-
-        // 天玑 9500 的 DA 授权包（all-in-one signature）也通过这个 Auth 文件选择：
-        // 没有可用签名器时会用它走 SLA-overflow 绕过（见 core/src/da/xml/sla_overflow.rs）。
-        if let Some(path) = &self.device.auth_path {
-            penumbra::da::xml::set_allinone_signature_path(path);
-        }
 
         let params = ConnectParams {
             vid: None,
@@ -478,9 +532,15 @@ impl App {
     /// Fills the interface with plausible data while generating screenshots.
     fn seed_demo(&mut self) {
         self.device.status = ConnStatus::Connected(ConnType::Da);
+        let (hw_code, chip) = if self.da_mode == builtin::Mode::Builtin {
+            (0x1471, format!("{} (Dimensity 9500)", self.builtin_profile.chip))
+        } else {
+            (0x766, "MT6765 (Helio P35)".to_string())
+        };
+
         self.device.info = Some(DeviceInfo {
-            hw_code: 0x766,
-            chip: "MT6765 (Helio P35)".to_string(),
+            hw_code,
+            chip,
             soc_id: "2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a".to_string(),
             meid: "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c".to_string(),
             secure_boot: true,
@@ -521,7 +581,8 @@ impl App {
             Some(PathBuf::from("/Users/demo/preloader_k62v1_64_bsp.bin"));
         self.device.auth_path = Some(PathBuf::from("/Users/demo/auth_sv5.auth"));
 
-        self.push_log(LogLevel::Success, "设备已连接：MT6765 (Helio P35)");
+        let chip = self.device.info.as_ref().map(|info| info.chip.clone()).unwrap_or_default();
+        self.push_log(LogLevel::Success, format!("设备已连接：{chip}"));
         self.push_log(LogLevel::Info, "正在解析 scatter 文件…");
     }
 
@@ -750,6 +811,20 @@ impl App {
 
     fn base_args(&self) -> Vec<String> {
         let mut args = Vec::new();
+
+        // 内置方案的 DA / 授权也落到缓存，外部后端一样能用
+        if self.da_mode == builtin::Mode::Builtin {
+            if let Some(da) = self.builtin_profile.materialize_da() {
+                args.push("-d".into());
+                args.push(da.display().to_string());
+            }
+            if let Some(auth) = self.builtin_profile.materialize_auth() {
+                args.push("-a".into());
+                args.push(auth.display().to_string());
+            }
+            return args;
+        }
+
         if let Some(da) = &self.device.da_path {
             args.push("-d".into());
             args.push(da.display().to_string());

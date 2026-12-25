@@ -5,6 +5,7 @@
 
 mod adb;
 mod app;
+mod builtin;
 mod config;
 mod device;
 mod external;

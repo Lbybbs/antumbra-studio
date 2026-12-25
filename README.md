@@ -29,6 +29,7 @@
 
 - **Antumbra Studio** 图形界面：概览、刷机、分区、备份与还原、Bootloader、运行日志、设置、关于
 - **4 套配色**：Penumbra 深色 / 浅色、Claude 浅色 / 深色，设置里一键切换并记住
+- **内置方案**：天玑 9500 的 DA + 授权文件随程序提供，开箱即用，不用自己找文件
 - 同时支持 **V5（XFlash）** 与 **V6（XML）** 两代 DA 协议
 - 分区读写 / 擦除 / 刷机、scatter 线刷、全量备份与还原
 - **天玑 9500（MT6993）救砖**：自动进 Preloader、DA SLA 溢出绕过（CVE-2026-68600）
@@ -78,6 +79,20 @@ cargo run -p antumbra -- --tui
   <img src="./docs/content/assets/theme-picker.jpg" alt="主题选择器" width="820">
 </p>
 
+## 📦 内置方案 / 自定义配置
+
+概览页顶上两个标签，二选一（没选中的灰着，随时点回来）：
+
+- **内置方案**（默认）：程序自带 DA 与授权文件，选一下就能「进入 DA 模式」。
+  目前只有**天玑 9500（MT6993）**一档，因为只有它真机验证过；其它芯片请切到自定义。
+- **自定义配置**：自己选 Download Agent / Preloader / Auth 文件，老流程照旧。
+
+内置文件放在 `app-gui/assets/builtin/`，编译时打进可执行文件（不额外下载），
+来源与声明见 [那份 README](app-gui/assets/builtin/README.md)。想加新的一档，在
+`app-gui/src/builtin.rs` 里加个 `Profile` 就行。
+
+> CLI（`antumbra`）目前还得自己用 `--da` 指定文件，内置方案暂时只在 GUI 里生效。
+
 ## 🛠 天玑 9500（MT6993）救砖
 
 ### 进入 EDL（BROM / Preloader）
@@ -86,7 +101,7 @@ cargo run -p antumbra -- --tui
 所以「设备列表里看不到手机」通常是这个原因。
 
 **手机开不了机（典型救砖场景）**：关机 → 按住音量上 / 音量下 → 插线，
-然后在概览页选好 DA、点「进入 DA 模式」。
+然后在概览页选好 DA、点「进入 DA 模式」。天玑 9500 连 DA 都不用找——首页选「内置方案」就行。
 
 **手机还能开机**：插上线后概览页会自己认出设备（`adb` 或 `fastboot`），
 这时才出现一行小字「检测到已开机的设备 → 重启到 EDL」——

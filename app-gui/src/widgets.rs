@@ -216,6 +216,32 @@ pub fn pill(ui: &mut Ui, text: &str, color: Color32) {
     );
 }
 
+/// 二选一的胶囊标签：选中的高亮，没选中的灰着但还能点回来。
+pub fn tab(ui: &mut Ui, label: &str, selected: bool) -> Response {
+    let font = FontId::proportional(13.0);
+    let galley = ui.painter().layout_no_wrap(label.to_owned(), font.clone(), theme::text());
+    let size = vec2(galley.size().x + 30.0, 30.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+
+    let (fill, stroke, text_color) = if selected {
+        (theme::accent_soft(70), Stroke::new(1.0_f32, theme::accent()), theme::accent())
+    } else if response.hovered() {
+        (theme::overlay(22), theme::border(), theme::text_dim())
+    } else {
+        (Color32::TRANSPARENT, theme::border(), theme::text_muted())
+    };
+
+    let painter = ui.painter();
+    painter.rect(rect, CornerRadius::same(15), fill, stroke, StrokeKind::Inside);
+    painter.text(rect.center(), Align2::CENTER_CENTER, label, font, text_color);
+
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+
+    response
+}
+
 /* ------------------------------------------------------------------ */
 /* Empty state                                                         */
 /* ------------------------------------------------------------------ */

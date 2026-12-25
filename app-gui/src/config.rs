@@ -23,6 +23,12 @@ pub struct GuiConfig {
     /// 界面主题（见 `theme::ThemeId::slug`）。
     #[serde(default)]
     pub theme: Option<String>,
+    /// 取文件方式（见 `builtin::Mode::slug`）。
+    #[serde(default)]
+    pub da_mode: Option<String>,
+    /// 内置方案 id（见 `builtin::Profile::id`）。
+    #[serde(default)]
+    pub builtin: Option<String>,
 }
 
 impl GuiConfig {

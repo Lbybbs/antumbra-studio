@@ -8,6 +8,7 @@ use egui::{RichText, Ui};
 use crate::app::{App, PickKind};
 use crate::device::DeviceState;
 use crate::icons::Icon;
+use crate::builtin;
 use crate::theme;
 use crate::widgets::{self, ButtonKind};
 
@@ -47,27 +48,52 @@ impl App {
             widgets::section_title(ui, "默认文件");
             ui.add_space(8.0);
 
-            self.file_setting(
-                ui,
-                "Download Agent",
-                "进入 DA 模式使用的代理文件（.bin）",
-                &self.device.da_path.clone(),
-                PickKind::Da,
-            );
-            self.file_setting(
-                ui,
-                "Preloader",
-                "自定义预引导程序（.bin）",
-                &self.device.preloader_path.clone(),
-                PickKind::Preloader,
-            );
-            self.file_setting(
-                ui,
-                "Auth 文件",
-                "安全启动设备的 BROM 认证文件",
-                &self.device.auth_path.clone(),
-                PickKind::Auth,
-            );
+            if self.da_mode == builtin::Mode::Builtin {
+                let profile = self.builtin_profile;
+                ui.label(
+                    RichText::new(format!("内置方案：{}", profile.label))
+                        .size(13.5)
+                        .color(theme::text()),
+                );
+                ui.add_space(3.0);
+                ui.label(RichText::new(profile.note).size(11.5).color(theme::text_muted()));
+                ui.add_space(3.0);
+                ui.label(
+                    RichText::new("DA 与授权文件随程序提供，不需要自己选。")
+                        .size(11.5)
+                        .color(theme::text_muted()),
+                );
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if widgets::button(ui, "改为自定义配置", Some(Icon::Folder), ButtonKind::Ghost)
+                        .clicked()
+                    {
+                        self.set_da_mode(builtin::Mode::Custom);
+                    }
+                });
+            } else {
+                self.file_setting(
+                    ui,
+                    "Download Agent",
+                    "进入 DA 模式使用的代理文件（.bin）",
+                    &self.device.da_path.clone(),
+                    PickKind::Da,
+                );
+                self.file_setting(
+                    ui,
+                    "Preloader",
+                    "自定义预引导程序（.bin）",
+                    &self.device.preloader_path.clone(),
+                    PickKind::Preloader,
+                );
+                self.file_setting(
+                    ui,
+                    "Auth 文件",
+                    "安全启动设备的 BROM 认证文件",
+                    &self.device.auth_path.clone(),
+                    PickKind::Auth,
+                );
+            }
         });
     }
 
