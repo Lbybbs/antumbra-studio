@@ -1,0 +1,295 @@
+name: Release
+
+# 手动发行：Actions → Release → Run workflow
+#   · 自己填版本号（2.1.0 / 2.1.0-rc.1）
+#   · 选 stable 还是 rc（rc 会标成 Pre-release）
+#   · 自定义发行说明（留空就只用自动生成的变更列表）
+#   · 可先 dry-run 只打包不发 Release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "版本号（不带 v），例：2.1.0 / 2.1.0-rc.1"
+        required: true
+        type: string
+      channel:
+        description: "发行通道"
+        required: true
+        default: stable
+        type: choice
+        options:
+          - stable
+          - rc
+      notes:
+        description: "自定义发行说明（Markdown，可留空）"
+        required: false
+        type: string
+      draft:
+        description: "先存成草稿，不公开"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "只编译打包、不创建 Release"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  prepare:
+    name: 准备 tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      checkout: ${{ steps.meta.outputs.checkout }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: 校验版本号
+        id: meta
+        env:
+          RAW_VERSION: ${{ inputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          version="${RAW_VERSION#v}"
+          version="$(echo "$version" | tr -d '[:space:]')"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::版本号 '$version' 不合法，示例：2.1.0 / 2.1.0-rc.1"
+            exit 1
+          fi
+          prerelease=false
+          if [[ "$CHANNEL" == "rc" || "$version" == *-* ]]; then
+            prerelease=true
+          fi
+          if [[ "$prerelease" == "true" && "$CHANNEL" == "stable" ]]; then
+            echo "::warning::版本号里带了预发行后缀，自动按 rc 处理"
+          fi
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "prerelease=$prerelease"
+            if [[ "$DRY_RUN" == "true" ]]; then
+              # dry-run 不改版本号、不打 tag，直接构建当前提交
+              echo "checkout=$GITHUB_SHA"
+            else
+              echo "checkout=v$version"
+            fi
+          } >>"$GITHUB_OUTPUT"
+
+      - name: 保存自定义说明
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/notes"
+          printf '%s\n' "$NOTES" >"$RUNNER_TEMP/notes/custom-notes.md"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-input
+          path: ${{ runner.temp }}/notes/custom-notes.md
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: 更新版本号 / 打 tag
+        id: bump
+        if: ${{ !inputs.dry_run }}
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            have="$(git show "$TAG:app/Cargo.toml" |
+              awk '/^\[package\]/{f=1} f && /^version[[:space:]]*=/{split($0,a,"\""); print a[2]; exit}')"
+            if [[ "$have" != "$VERSION" ]]; then
+              echo "::error::tag $TAG 已存在，但里面的版本号是 $have，请换一个版本号"
+              exit 1
+            fi
+            echo "tag $TAG 已存在，直接复用它（不会重复提交）"
+            exit 0
+          fi
+
+          bash scripts/bump-version.sh "$VERSION"
+          git add -A
+          git commit -m "chore(release): $TAG"
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "HEAD:main"
+          git push origin "$TAG"
+          echo "已提交版本号并推送 tag $TAG"
+
+  build:
+    name: 构建 ${{ matrix.platform }}
+    needs: prepare
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            os: ubuntu-latest
+          - platform: macos-aarch64
+            os: macos-latest
+          - platform: windows-x86_64
+            os: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout }}
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: release-${{ matrix.platform }}
+
+      - name: 安装 Linux 依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libudev-dev \
+            libusb-1.0-0-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+
+      - name: 编译并打包
+        shell: bash
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          bash scripts/package.sh --platform "$PLATFORM" --version "$VERSION" --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.platform }}
+          path: dist/antumbra-*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: 发布
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes-input
+          path: notes
+
+      - name: 生成校验和
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          : >SHA256SUMS.txt
+          for f in ./*.tar.gz ./*.zip; do
+            [[ -f "$f" ]] || continue
+            sha256sum "${f#./}" >>SHA256SUMS.txt
+          done
+          cat SHA256SUMS.txt
+
+      - name: 生成发行说明
+        shell: bash
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ inputs.channel }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          assets="$(find dist -maxdepth 1 -type f | tr '\n' ' ')"
+          bash scripts/gen-notes.sh \
+            --tag "$TAG" \
+            --version "$VERSION" \
+            --channel "$CHANNEL" \
+            --repo "$REPO" \
+            --custom notes/custom-notes.md \
+            --assets "$assets" >release-body.md
+          echo "----- 发行说明预览 -----"
+          cat release-body.md
+
+      - name: 创建 Release
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+          DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          title="Antumbra Studio v$VERSION"
+          if [[ "$PRERELEASE" == "true" ]]; then
+            title="$title (RC)"
+          fi
+          args=(--title "$title" --notes-file release-body.md)
+          if [[ "$PRERELEASE" == "true" ]]; then
+            args+=(--prerelease --latest=false)
+          elif [[ "$DRAFT" != "true" ]]; then
+            # 草稿还不是公开版本，别去抢 latest
+            args+=(--latest)
+          fi
+          if [[ "$DRAFT" == "true" ]]; then
+            args+=(--draft)
+          fi
+          # tag 已经由 prepare 推好了，这里不再创建
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 重跑同一个版本：覆盖说明和素材，不重复建 Release
+            echo "Release $TAG 已存在，更新说明并覆盖素材"
+            gh release edit "$TAG" --title "$title" --notes-file release-body.md \
+              --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* "${args[@]}" --repo "$GITHUB_REPOSITORY"
+          fi
+          echo "Release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+      - name: dry-run 提示
+        if: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          echo "::notice::dry-run 模式：只打包，没有创建 Release。产物在本次运行的 Artifacts 里。"

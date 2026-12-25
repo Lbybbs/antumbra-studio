@@ -53,3 +53,6 @@ scripts/*.img
 /vendor
 /.cargo
 result
+
+# 本地打包产物
+dist/

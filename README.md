@@ -3,6 +3,9 @@
 > 面向 MediaTek（联发科）设备的图形化刷机 / 救砖工具箱：深色玻璃拟态界面、全中文化、开箱即用。
 > 协议内核来自 [shomykohai/penumbra](https://github.com/shomykohai/penumbra)，遵循 **AGPL-3.0-or-later** 许可。
 
+[![CI](https://github.com/Lbybbs/antumbra-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Lbybbs/antumbra-studio/actions/workflows/ci.yml)
+[![Release](https://github.com/Lbybbs/antumbra-studio/actions/workflows/release.yml/badge.svg)](https://github.com/Lbybbs/antumbra-studio/actions/workflows/release.yml)
+
 <p align="center">
   <img src="./docs/content/assets/gui-dashboard.jpg" alt="Antumbra Studio" width="900">
 </p>
@@ -118,8 +121,21 @@ GUI / CLI 的 Auth 文件路径 → 环境变量 `PENUMBRA_ALLINONE_SIG` → 当
 core/       penumbra-mtk 协议内核（V5 / V6、exploit、auth）
 app/        antumbra —— CLI 与 TUI
 app-gui/    antumbra-gui —— Antumbra Studio 桌面界面
+scripts/    打包 / 版本号 / 发行脚本
+.github/    自动 CI 与手动发行工作流
 docs/       文档与截图资源
 ```
+
+## 🧪 构建与发行
+
+- **自动 CI**：每次 push 到 `main`、每个 PR 都会跑格式检查、clippy、单元测试，外加 Linux / macOS / Windows 三平台构建。
+- **手动发行**：`Actions → Release → Run workflow`，填版本号、选 `stable` 或 `rc`、写自定义发行说明；本地也可以一条命令：
+
+```sh
+scripts/release.sh 2.1.0-rc.1 --rc --notes "修了天玑 9500 的 SLA 绕过"
+```
+
+- 打包细节、版本号约定、出问题怎么办，见 [docs/RELEASING.md](docs/RELEASING.md)。
 
 ## 🤝 贡献
 

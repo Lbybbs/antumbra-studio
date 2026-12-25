@@ -1,0 +1,178 @@
+name: CI
+
+# 每次 push 到 main、每个 PR 都会跑一遍：
+#   fmt → clippy → test → 三平台构建（产物留在 Actions 里，PR 也能下载来试）
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  fmt:
+    name: fmt（代码格式）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # rustfmt.toml 里用了 nightly 才认的选项（wrap_comments 等），
+      # 所以格式检查必须用 nightly 的 rustfmt，stable 会报一堆无意义的 diff。
+      - name: 安装 Rust（nightly rustfmt）
+        uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rustfmt
+
+      # 提示性质：nightly rustfmt 的换行结果会随版本漂移，上游代码也还没
+      # 全部跟今天的 nightly 对齐，所以这里不拦合并。想当硬性检查就把
+      # continue-on-error 删掉，并先本地跑一遍 `cargo +nightly fmt --all`。
+      - name: cargo fmt --check（提示）
+        continue-on-error: true
+        run: cargo fmt --all -- --check
+
+  clippy:
+    name: clippy（静态检查）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy
+
+      - name: 安装 Linux 依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libudev-dev \
+            libusb-1.0-0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev
+
+      # 上游代码还有若干 warning，这里只拦错误，不拦 warning。
+      # 以后想更严格，就在 `--` 后面加 `-D warnings`。
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets
+
+  test:
+    name: test（单元测试）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: test
+
+      - name: 安装 Linux 依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libudev-dev \
+            libusb-1.0-0-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev
+
+      - name: cargo test
+        run: cargo test --workspace --no-fail-fast
+
+  build:
+    name: build（${{ matrix.name }}）
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux x86_64
+            os: ubuntu-latest
+            artifact: antumbra-linux-x86_64
+            binaries: |
+              target/release/antumbra
+              target/release/antumbra-gui
+
+          - name: macOS arm64
+            os: macos-latest
+            artifact: antumbra-macos-aarch64
+            binaries: |
+              target/release/antumbra
+              target/release/antumbra-gui
+
+          - name: Windows x86_64
+            os: windows-latest
+            artifact: antumbra-windows-x86_64
+            binaries: |
+              target/release/antumbra.exe
+              target/release/antumbra-gui.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Rust（stable）
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: 缓存 cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: build-${{ matrix.os }}
+
+      - name: 安装 Linux 依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config \
+            libudev-dev \
+            libusb-1.0-0-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev
+
+      - name: 构建 CLI + GUI
+        run: cargo build --release -p antumbra -p antumbra-gui
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.binaries }}
+          if-no-files-found: error
+          retention-days: 7
