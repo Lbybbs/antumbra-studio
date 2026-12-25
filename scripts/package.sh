@@ -105,6 +105,10 @@ fi
 
 BIN_DIR="$ROOT/target/$PROFILE"
 NAME="antumbra-$VERSION-$PLATFORM"
+
+# OUT 必须是绝对路径：打包时要 cd 进 stage 目录，相对路径会失效
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
 STAGE="$OUT/stage/$NAME"
 
 log "整理 $NAME"
@@ -123,8 +127,6 @@ done
 for doc in README.md LICENSE; do
   [[ -f "$ROOT/$doc" ]] && cp "$ROOT/$doc" "$STAGE/$doc"
 done
-
-mkdir -p "$OUT"
 
 case "$PLATFORM" in
   *windows*)
