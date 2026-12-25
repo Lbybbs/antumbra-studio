@@ -1,0 +1,63 @@
+# Cirrus CI：只负责 macOS 构建。
+#
+# 为什么不用 GitHub 的 macOS runner：公共仓库的池子太小，等满 15 分钟没派到机器
+# 就会被直接取消（runner 为空、0 个 step）。Cirrus 的 macOS 虚拟机排队短很多，
+# 而且对开源仓库免费。
+#
+# 启用步骤：
+#   1. 在仓库上装一次 Cirrus CI 的 GitHub App：https://github.com/apps/cirrus-ci
+#   2. 推一次代码，Cirrus 会读这份 .cirrus.yml 自动跑
+#   3.（可选）想让 macOS 包自动挂到 Release 上：在 Cirrus 的仓库设置里加一个
+#      加密环境变量 GH_TOKEN（带 repo 权限的 GitHub token，或 fine-grained 的
+#       Contents: read/write）。没设也能用，只是产物留在 Cirrus 页面上手动下。
+#
+# 想手动补一版：Cirrus 页面右上角 "Run" 选 main（或对应 tag）即可。
+
+macos_task:
+  name: macOS arm64
+  alias: macos
+  only_if: $CIRRUS_BRANCH == 'main' || $CIRRUS_TAG =~ 'v.*'
+  macos_instance:
+    image: ghcr.io/cirruslabs/macos-sonoma-base:latest
+
+  env:
+    CARGO_TERM_COLOR: always
+    RUST_BACKTRACE: "1"
+    PATH: $HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH
+
+  # Cirrus 每个脚本块都用干净 shell，PATH 得在每块里重新 export
+  deps_script:
+    - brew install rustup libusb pkg-config gh || true
+    - rustup-init -y --profile minimal --default-toolchain stable
+    - cargo --version && rustc --version
+
+  build_script:
+    - export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+    - cargo build --release -p antumbra -p antumbra-gui
+
+  package_script:
+    - export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+    - bash scripts/package.sh --no-build --platform macos-aarch64 --out dist
+
+  # 不管有没有 token，产物都先挂到 Cirrus 上，谁都能下
+  package_artifacts:
+    path: "dist/*.tar.gz"
+    type: application/gzip
+
+  # 打了 tag 且配了 GH_TOKEN 时，自动挂到 GitHub Release 上（等 Actions 建好 Release）
+  upload_to_release_script: |
+    if [ -z "${CIRRUS_TAG:-}" ] || [ -z "${GH_TOKEN:-}" ]; then
+      echo "没有 tag 或没配 GH_TOKEN，跳过上传（产物在 Cirrus 的 Artifacts 里）"
+      exit 0
+    fi
+    export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+    for i in $(seq 1 20); do
+      if gh release view "$CIRRUS_TAG" --repo "$CIRRUS_REPO_FULL_NAME" >/dev/null 2>&1; then
+        gh release upload "$CIRRUS_TAG" dist/*.tar.gz --clobber --repo "$CIRRUS_REPO_FULL_NAME"
+        echo "已上传到 $CIRRUS_TAG"
+        exit 0
+      fi
+      echo "Release $CIRRUS_TAG 还没建好，等 30 秒（第 $i 次）"
+      sleep 30
+    done
+    echo "等不到 Release，产物先留在 Cirrus Artifacts 里"

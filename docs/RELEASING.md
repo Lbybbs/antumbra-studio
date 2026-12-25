@@ -110,7 +110,19 @@ Release 正文结构：RC 提示（如果是 RC）→ 自定义说明 → 自动
 **版本号提交失败了？**
 多半是分支保护不让 bot 直接推 `main`。两种办法：给 GitHub Actions 开 bypass 权限，或者本地先 `scripts/bump-version.sh 2.1.0` + 提交推送，再来跑工作流（它会发现 tag 不存在但版本号已经是目标值，只补 tag）。
 
-**想换掉 GitHub 的 macOS runner？**
+**macOS 改用 Cirrus CI 了**
+
+GitHub 的 macOS runner 排队太凶（等满 15 分钟就被取消），所以 macOS 构建交给
+[Cirrus CI](https://cirrus-ci.com)：配置在仓库根目录的 `.cirrus.yml`，只跑 macOS。
+
+- 第一次要在仓库上装一次 Cirrus 的 GitHub App：https://github.com/apps/cirrus-ci
+- 装好后，push 到 `main` 和打 `v*` tag 都会触发 macOS 构建
+- 产物两种拿法：Cirrus 页面的 Artifacts；或者给 Cirrus 配一个 `GH_TOKEN`，
+  它会等 Actions 建好 Release，再自动 `gh release upload` 挂上去
+- 发版建议：`targets=no-macos`（Windows/Linux 先发），macOS 由 Cirrus 补；万一 Cirrus 也没跑，
+  还能用 `targets=macos-only` 让 GitHub 托管 runner 兜底
+
+想换掉 GitHub 的 macOS runner？
 在仓库 `Settings → Secrets and variables → Actions → Variables` 里加一个
 `MACOS_RUNNER`，值填 `self-hosted`（或者你自己给 runner 起的标签），CI 和发行里的 macOS job
 就会改跑在你的机器上；删掉这个变量就回到 GitHub 托管的 `macos-latest`。
