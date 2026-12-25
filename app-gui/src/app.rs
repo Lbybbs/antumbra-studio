@@ -177,7 +177,7 @@ impl App {
             .ok()
             .and_then(|value| theme::ThemeId::from_slug(&value))
             .or_else(|| saved.theme.as_deref().and_then(theme::ThemeId::from_slug))
-            .unwrap_or(theme::ThemeId::PenumbraDark);
+            .unwrap_or(theme::ThemeId::ClaudeLight);
         theme::set_theme(ctx, theme_id);
 
         // 没存过配置的老用户：以前选过 DA 文件就继续自定义，否则默认走内置。

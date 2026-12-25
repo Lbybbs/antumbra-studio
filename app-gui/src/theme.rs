@@ -244,7 +244,8 @@ pub static CLAUDE_DARK: LazyLock<Palette> = LazyLock::new(|| Palette {
     photo_backdrop: false,
 });
 
-static CURRENT: RwLock<ThemeId> = RwLock::new(ThemeId::PenumbraDark);
+/// 默认主题：Claude 浅色（奶油白）。用户存过主题就以存下的为准。
+static CURRENT: RwLock<ThemeId> = RwLock::new(ThemeId::ClaudeLight);
 
 pub fn palette_of(id: ThemeId) -> &'static Palette {
     match id {

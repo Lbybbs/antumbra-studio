@@ -1,6 +1,6 @@
 # Antumbra Studio
 
-> 面向 MediaTek（联发科）设备的图形化刷机 / 救砖工具箱：深色玻璃拟态界面、全中文化、开箱即用。
+> 面向 MediaTek（联发科）设备的图形化刷机 / 救砖工具箱：玻璃拟态界面（默认奶油白）、全中文化、开箱即用。
 > 协议内核来自 [shomykohai/penumbra](https://github.com/shomykohai/penumbra)，遵循 **AGPL-3.0-or-later** 许可。
 
 [![CI](https://github.com/Lbybbs/antumbra-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/Lbybbs/antumbra-studio/actions/workflows/ci.yml)
@@ -28,7 +28,7 @@
 ## ✨ 特性
 
 - **Antumbra Studio** 图形界面：概览、刷机、分区、备份与还原、Bootloader、运行日志、设置、关于
-- **4 套配色**：Penumbra 深色 / 浅色、Claude 浅色 / 深色，设置里一键切换并记住
+- **4 套配色**：默认 Claude 浅色（奶油白），另有 Claude 深色、Penumbra 深色 / 浅色，设置里一键切换并记住
 - **内置方案**：天玑 9500 的 DA + 授权文件随程序提供，开箱即用，不用自己找文件
 - 同时支持 **V5（XFlash）** 与 **V6（XML）** 两代 DA 协议
 - 分区读写 / 擦除 / 刷机、scatter 线刷、全量备份与还原
